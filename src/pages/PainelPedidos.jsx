@@ -109,6 +109,16 @@ const BADGE_STATUS_COR = {
 }
 
 // ── Utilidades ─────────────────────────────────────────────
+// Encomenda é preparada ao longo do dia: ela entra na fila de manhã (08:00),
+// não 45 minutos antes da hora que o cliente vem buscar.
+function horaDeLiberar(p) {
+  if (!p?.encomenda || !p.agendado_para) return p?.agendado_para
+  const dia = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Fortaleza', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date(p.agendado_para))
+  return `${dia}T08:00:00-03:00`
+}
+
 // A hora combinada ainda não chegou? Enquanto isso o pedido agendado NÃO tem
 // relógio de aceite: com a loja fechada não tem ninguém pra clicar, e o timer
 // cancelava sozinho ("Tempo de aceite esgotado") o pedido que o cliente deixou
@@ -5833,7 +5843,9 @@ function CardMini({ pedido, onClick, onExpirado, onAvancar, onVoltar, onAtribuir
         {pedido.agendado_para && (
           <span className="pp-mini-badge" style={{ background: 'rgba(14,165,233,.18)', color: '#0284c7' }}>
             {pedido.encomenda
-              ? `🎂 ENCOMENDA ${rotuloAgendado(pedido.agendado_para, { comData: true }).replace(/\s+(das|às)\s.*$/, '')}`
+              ? `🎂 ENCOMENDA ${pedido.encomenda_com_hora
+                  ? rotuloAgendado(pedido.agendado_para, { comData: true })
+                  : rotuloAgendado(pedido.agendado_para, { comData: true }).replace(/\s+(das|às)\s.*$/, '')}`
               : <>🗓️ {rotuloAgendado(pedido.agendado_para, { comData: true, ate: pedido.agendado_ate })}</>}
           </span>
         )}
@@ -8062,7 +8074,7 @@ export default function PainelPedidos() {
   const agendadosPendentesRef = useRef(new Set())
   const ehAgendadoPendente = (p) => !!p?.agendado_para
     && !STATUS_FINALIZADOS.has(p.status)
-    && aguardandoHora(p.agendado_para, liberaAgendaMin)
+    && aguardandoHora(horaDeLiberar(p), liberaAgendaMin)
 
   // Relógio só enquanto existe agendado na tela.
   useEffect(() => {
@@ -10297,7 +10309,7 @@ export default function PainelPedidos() {
         if (!desde || agora - desde > janelaMs) { tentados.add(p.id); continue }
         if (p.status === 'confirmado') {
           tentados.add(p.id)
-          const guardado = p.agendado_para && aguardandoHora(p.agendado_para, Number(empresa?.agendamento_libera_min ?? 45))
+          const guardado = p.agendado_para && aguardandoHora(horaDeLiberar(p), Number(empresa?.agendamento_libera_min ?? 45))
           if (!guardado && deveAutoImprimir() && !fwcImprimeRef.current) autoImprimirPedido(p)
         }
       }

@@ -15,6 +15,7 @@ import './Encomendas.css'
 // (encomenda_validar) — esta tela só grava os números.
 
 const SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
+const HORAS = Array.from({ length: 18 }, (_, i) => i + 6)   // 06:00 às 23:00
 const brl = (v) => `R$ ${Number(v || 0).toFixed(2).replace('.', ',')}`
 const dataBR = (ymd) => String(ymd).split('-').reverse().join('/')
 
@@ -41,6 +42,7 @@ export default function Encomendas() {
   const [msg, setMsg] = useState('')
   const [salvando, setSalvando] = useState(false)
 
+  const [horas, setHoras] = useState([])          // horários que a loja atende
   const [diaSel, setDiaSel] = useState('')
   const [limiteDia, setLimiteDia] = useState('')
 
@@ -52,10 +54,10 @@ export default function Encomendas() {
     setErro('')
     const ate = somaDias(hoje, 400)
     const [emp, ag, ped] = await Promise.all([
-      supabase.from('empresas').select('encomenda_antecedencia_dias, encomenda_entrada_pct').eq('id', empresaId).maybeSingle(),
+      supabase.from('empresas').select('encomenda_antecedencia_dias, encomenda_entrada_pct, encomenda_horas').eq('id', empresaId).maybeSingle(),
       supabase.rpc('encomenda_agenda', { p_empresa: empresaId, p_de: hoje, p_ate: ate }),
       supabase.from('pedidos_delivery')
-        .select('id, numero_pedido, cliente_nome, cliente_telefone, agendado_para, total, status, observacoes')
+        .select('id, numero_pedido, cliente_nome, cliente_telefone, agendado_para, encomenda_com_hora, total, status, observacoes')
         .eq('empresa_id', empresaId).eq('encomenda', true).neq('status', 'cancelado')
         .gte('agendado_para', `${hoje}T00:00:00-03:00`)
         .order('agendado_para', { ascending: true }).limit(200),
@@ -68,6 +70,7 @@ export default function Encomendas() {
         antecedencia: Number(emp.data.encomenda_antecedencia_dias ?? 3),
         entrada: Number(emp.data.encomenda_entrada_pct ?? 50),
       })
+      setHoras((emp.data.encomenda_horas ?? []).map(Number))
     }
     setAgenda(Object.fromEntries((ag.data ?? []).map(r => [r.dia, r])))
     setPedidos(ped.data ?? [])
@@ -156,6 +159,18 @@ export default function Encomendas() {
     if (error) { setErro(`Não consegui salvar: ${error.message}`); return }
     setCfg({ antecedencia: ant, entrada: ent })
     setMsg('Regras salvas.')
+  }
+
+  // Cada toque já grava: não tem botão de salvar pra esquecer.
+  async function alternarHora(h) {
+    setMsg(''); setErro('')
+    const novas = (horas.includes(h) ? horas.filter(x => x !== h) : [...horas, h]).sort((a, b) => a - b)
+    setSalvando(true)
+    const { data, error } = await supabase.from('empresas')
+      .update({ encomenda_horas: novas }).eq('id', empresaId).select('id')
+    setSalvando(false)
+    if (error || !data?.length) { setErro(`Não consegui salvar o horário. ${error?.message ?? ''}`); return }
+    setHoras(novas)
   }
 
   const porDia = useMemo(() => {
@@ -307,6 +322,26 @@ export default function Encomendas() {
           </div>
 
           <div className="card">
+            <h2 className="enc-titulo"><span className="enc-num">🕒</span> Horários que você atende</h2>
+            <p className="enc-dica">
+              Toque nos horários em que o cliente pode pegar a encomenda. Ele só vê os que estiverem marcados.
+              Vale para todos os dias e já fica salvo.
+            </p>
+            <div className="enc-semana">
+              {HORAS.map(h => (
+                <label key={h} className={'enc-pilula' + (horas.includes(h) ? ' enc-pilula--on' : '')}>
+                  <input type="checkbox" checked={horas.includes(h)} disabled={salvando}
+                    onChange={() => alternarHora(h)} />
+                  {String(h).padStart(2, '0')}:00
+                </label>
+              ))}
+            </div>
+            {horas.length === 0 && (
+              <p className="enc-dica">Nenhum horário marcado: o cliente escolhe só o dia.</p>
+            )}
+          </div>
+
+          <div className="card">
             <h2 className="enc-titulo"><span className="enc-num">⚙</span> Regras</h2>
             <div className="enc-lote">
               <label className="enc-campo"><span>Antecedência mínima (dias)</span>
@@ -336,6 +371,7 @@ export default function Encomendas() {
                   <div key={p.id} className="enc-pedido">
                     <div>
                       <strong>#{p.numero_pedido}</strong> · {p.cliente_nome}
+                      {p.encomenda_com_hora && ` · às ${new Date(p.agendado_para).toLocaleTimeString('pt-BR', { timeZone: 'America/Fortaleza', hour: '2-digit', minute: '2-digit' })}`}
                       {p.observacoes ? <div className="enc-obs">{p.observacoes}</div> : null}
                     </div>
                     <div className="enc-pedido-dir">

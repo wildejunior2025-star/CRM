@@ -1098,7 +1098,7 @@ export default function DeliveryCheckout() {
   useEffect(() => {
     if (!state?.empresaId) return
     supabase.from('empresas')
-      .select('endereco, numero, telefone_contato, bairro, cidade, estado, latitude, longitude, delivery_ativo, delivery_fechado_por, taxas_entrega_km, taxas_entrega_bairro, raio_entrega_km, pedido_minimo, aceita_retirada, aceita_entrega, formas_pagamento, chave_pix, pix_nome, horarios_funcionamento, feriados_fecha, agendamento_ativo, agendamento_dias, agendamento_antecedencia_min, agendamento_faixas, encomenda_ativa, encomenda_antecedencia_dias, encomenda_entrada_pct, repasse_credito_pct, repasse_debito_pct, repasse_cartao_pct, taxa_pela_rua, fator_rua')
+      .select('endereco, numero, telefone_contato, bairro, cidade, estado, latitude, longitude, delivery_ativo, delivery_fechado_por, taxas_entrega_km, taxas_entrega_bairro, raio_entrega_km, pedido_minimo, aceita_retirada, aceita_entrega, formas_pagamento, chave_pix, pix_nome, horarios_funcionamento, feriados_fecha, agendamento_ativo, agendamento_dias, agendamento_antecedencia_min, agendamento_faixas, encomenda_ativa, encomenda_antecedencia_dias, encomenda_entrada_pct, encomenda_horas, repasse_credito_pct, repasse_debito_pct, repasse_cartao_pct, taxa_pela_rua, fator_rua')
       .eq('id', state.empresaId)
       .maybeSingle()
       .then(({ data }) => setLojaEndereco(data ?? null))
@@ -1222,6 +1222,11 @@ export default function DeliveryCheckout() {
   const [encDia, setEncDia] = useState('')
   const [encAgenda, setEncAgenda] = useState({})   // 'YYYY-MM-DD' -> { liberado, limite, usados }
   const [recadoBolo, setRecadoBolo] = useState('')
+  // Horas que a loja marcou em /encomendas (mig 0468). Vazio = só pede o dia.
+  const horasEnc = [...(lojaEndereco?.encomenda_horas ?? [])].map(Number).sort((a, b) => a - b)
+  const [encHora, setEncHora] = useState(null)
+  const horaEncTxt = (h) => `${String(h).padStart(2, '0')}:00`
+  const horaEncOk = encHora != null && horasEnc.includes(encHora)
 
   // Dias e vagas, pela RPC (o visitante anônimo não lê pedidos; recebe só a contagem).
   useEffect(() => {
@@ -1262,7 +1267,9 @@ export default function DeliveryCheckout() {
   }, [encAgenda])
 
   const agendadoPara = encomenda
-    ? (encDia ? paraISO(encDia, '08:00') : null)
+    ? (encDia && (!horasEnc.length || horaEncOk)
+        ? paraISO(encDia, horasEnc.length ? horaEncTxt(encHora) : '08:00')
+        : null)
     : ((quando === 'agendado' && agDia && faixaEscolhida) ? paraISO(agDia, faixaEscolhida.i) : null)
   const agendadoAte = encomenda
     ? null
@@ -2266,7 +2273,9 @@ export default function DeliveryCheckout() {
         return
       }
       if (!agendadoPara) {
-        setErroGlobal('Escolha o dia da sua encomenda no calendário.')
+        setErroGlobal(encDia
+          ? 'Escolha o horário da sua encomenda.'
+          : 'Escolha o dia da sua encomenda no calendário.')
         setPasso(1)
         window.scrollTo({ top: 0, behavior: 'smooth' })
         return
@@ -2386,7 +2395,11 @@ export default function DeliveryCheckout() {
 
     // Recado do bolo (nome, idade, tema) vai no começo das observações: o painel e
     // o cupom já imprimem esse campo.
+    // O dia e a hora vão junto: é esse campo que sai no papel.
     const obsPedido = [
+      encomenda && horaEncOk
+        ? `🎂 ENCOMENDA ${encDia.split('-').reverse().join('/')} às ${horaEncTxt(encHora)}`
+        : '',
       encomenda && recadoBolo.trim() ? `🎂 RECADO DO BOLO: ${recadoBolo.trim()}` : '',
       form.observacoes.trim(),
     ].filter(Boolean).join('\n') || null
@@ -2775,6 +2788,32 @@ export default function DeliveryCheckout() {
                   <span><i style={{ background: 'rgba(239,68,68,.45)' }} />Lotado</span>
                   <span><i style={{ background: 'rgba(127,127,127,.4)' }} />Sem encomenda</span>
                 </div>
+                {encDia && horasEnc.length > 0 && (
+                  <div style={{ marginTop: 14 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 8 }}>
+                      {tipo === 'entrega' ? 'Horário da entrega' : 'Horário da retirada'}
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(74px, 1fr))', gap: 8 }}>
+                      {horasEnc.map(h => (
+                        <button
+                          key={h}
+                          type="button"
+                          aria-pressed={encHora === h}
+                          onClick={() => setEncHora(h)}
+                          style={{
+                            padding: '11px 0', borderRadius: 10, cursor: 'pointer',
+                            fontSize: 14, fontWeight: 700,
+                            border: `1px solid ${encHora === h ? '#7c3aed' : 'rgba(124,58,237,.3)'}`,
+                            background: encHora === h ? '#7c3aed' : 'transparent',
+                            color: encHora === h ? '#fff' : 'inherit',
+                          }}
+                        >
+                          {horaEncTxt(h)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {encDia && (
                   <div style={{
                     marginTop: 12, padding: '12px 14px', borderRadius: 10,
@@ -2782,6 +2821,7 @@ export default function DeliveryCheckout() {
                     fontSize: 13.5, lineHeight: 1.5,
                   }}>
                     🎂 Sua encomenda é para <strong>{encDia.split('-').reverse().join('/')}</strong>
+                    {horaEncOk && <> às <strong>{horaEncTxt(encHora)}</strong></>}
                     {tipo === 'entrega' ? ' (entrega no dia).' : ' (retirada na loja no dia).'}
                   </div>
                 )}

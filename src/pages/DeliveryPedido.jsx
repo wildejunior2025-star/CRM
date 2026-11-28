@@ -780,6 +780,7 @@ export default function DeliveryPedido() {
                 </span>
                 <span className="dpd-info-val">{pedido.encomenda && pedido.agendado_para
                   ? new Date(pedido.agendado_para).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Fortaleza' })
+                    + (pedido.encomenda_com_hora ? ` às ${new Date(pedido.agendado_para).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Fortaleza' })}` : '')
                   : diaHora(pedido.agendado_para || pedido.pronto_previsto_at)}</span>
               </div>
             </div>
@@ -893,7 +894,8 @@ export default function DeliveryPedido() {
               {pedido.encomenda ? (
                 <>
                   Está tudo certo — sua encomenda está marcada para o dia{' '}
-                  <strong>{new Date(pedido.agendado_para).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Fortaleza' })}</strong>.
+                  <strong>{new Date(pedido.agendado_para).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Fortaleza' })}</strong>
+                  {pedido.encomenda_com_hora && <> às <strong>{new Date(pedido.agendado_para).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Fortaleza' })}</strong></>}.
                   {' '}O restante do pagamento é feito na retirada.
                 </>
               ) : (
