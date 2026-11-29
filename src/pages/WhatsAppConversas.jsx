@@ -300,9 +300,29 @@ export default function WhatsAppConversas() {
     setBusy(item.chave)
     let erro
     if (pausar) {
-      const linhas = item.phones.map(p => ({ empresa_id: empresaId, phone: p }))
+      // GRAVA POR CIMA DA PAUSA VELHA, sempre.
+      //
+      // Aqui tinha `ignoreDuplicates: true`, que não é upsert: é "insere, e se
+      // já existir linha desse número, não faz nada". E quase todo número que a
+      // loja quer pausar JÁ TEM linha — a pausa automática de 1h que nasce toda
+      // vez que a loja responde pelo celular (pausarPorAtendimentoHumano).
+      //
+      // Então apertar Pausar num número já atendido antes não gravava nada,
+      // não dava erro, e o selo virava "Robô pausado" do mesmo jeito — porque
+      // o código só olha `if (!erro)`. A loja ficava achando que tinha calado o
+      // robô enquanto ele seguia respondendo na linha de baixo, com a pausa
+      // velha vencida no banco. Wilde, Zebu, 29/11/2026: pausa de 27/11 que
+      // tinha vencido às 15:55 daquele dia. Eram 3.051 números na rede assim.
+      //
+      // Agora a linha é reescrita inteira: pausado_em de agora e expira_em NULL
+      // (pausa de gente não tem prazo — só sai no Reativar).
+      const agora = new Date().toISOString()
+      const linhas = item.phones.map(p => ({
+        empresa_id: empresaId, phone: p,
+        pausado_em: agora, expira_em: null, motivo: 'pausado na tela de conversas',
+      }))
       const r = await supabase.from('whatsapp_bot_pausado')
-        .upsert(linhas, { onConflict: 'empresa_id,phone', ignoreDuplicates: true })
+        .upsert(linhas, { onConflict: 'empresa_id,phone' })
       erro = r.error
     } else {
       // APAGA PELOS 8 ÚLTIMOS DÍGITOS, não pela lista de formas da conversa.
