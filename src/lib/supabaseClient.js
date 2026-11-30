@@ -3,7 +3,59 @@ import { createClient } from '@supabase/supabase-js'
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://placeholder.supabase.co'
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'placeholder-anon-key'
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey)
+// ALARME DO CORTE DE 1000.
+//
+// O PostgREST devolve no maximo 1000 linhas por pedido e NAO avisa que cortou:
+// a tela recebe 1000 e acha que acabou. Foi assim que a catraca da academia
+// passou dias dizendo "nao reconhecido" pra aluno cadastrado (1.016 alunos,
+// 30/11/2026) — e o pior e que ninguem tinha como desconfiar, porque nao
+// aparece erro nenhum.
+//
+// Toda resposta de leitura passa por aqui. Quando vem exatamente no tamanho do
+// corte, quase sempre tem linha faltando: grita no console e guarda em
+// window.__fwcCortes, que e o que eu olho quando uma conta nao fecha. Quem for
+// mexer na tela avisada: troque a consulta por fetchAll(() => ...), logo abaixo.
+const CORTE = 1000
+function cabecalho(opcoes, nome) {
+  const h = opcoes?.headers
+  if (!h) return null
+  if (typeof h.get === 'function') return h.get(nome)
+  for (const k of Object.keys(h)) if (k.toLowerCase() === nome) return h[k]
+  return null
+}
+
+// De graca: le o Content-Range que o PostgREST ja manda ("0-999/*"), sem tocar
+// no corpo da resposta. Ler o JSON de novo custaria caro justo no aparelho
+// fraco — o PC da academia leva meio segundo em cada leitura de rosto.
+function olhoNoCorte(url, opcoes, resposta) {
+  try {
+    // Quem pediu uma faixa (o fetchAll, o .limit()) sabe o que esta fazendo.
+    if (cabecalho(opcoes, 'range')) return
+    const u = String(url)
+    if (u.includes('limit=') || u.includes('offset=')) return
+    const faixa = resposta.headers.get('content-range')   // "0-999/*"
+    if (!faixa) return
+    const fim = Number(faixa.split('/')[0].split('-')[1])
+    if (fim !== CORTE - 1) return
+    const limpa = u.split('/rest/v1/')[1] || u
+    const lista = (window.__fwcCortes = window.__fwcCortes || [])
+    if (!lista.includes(limpa)) lista.push(limpa)
+    console.warn('[FWC] Esta consulta voltou com exatamente 1000 linhas — o '
+      + 'Supabase corta aí e NÃO avisa. Troque por fetchAll(). →', limpa)
+  } catch { /* sem Content-Range: nada a conferir */ }
+}
+
+async function fetchDeOlho(entrada, opcoes) {
+  const r = await fetch(entrada, opcoes)
+  if ((opcoes?.method || 'GET') === 'GET' && r.ok) {
+    olhoNoCorte(typeof entrada === 'string' ? entrada : entrada?.url, opcoes, r)
+  }
+  return r
+}
+
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  global: { fetch: fetchDeOlho },
+})
 
 // Busca TODAS as linhas paginando. O Supabase/PostgREST corta em 1000 linhas por request,
 // e sem isso lojas movimentadas perdem linhas silenciosamente (faturamento aparece menor

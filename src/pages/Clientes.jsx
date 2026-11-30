@@ -110,10 +110,14 @@ export default function Clientes() {
   async function loadClientes() {
     setLoading(true)
     setError(null)
-    const { data, error } = await supabase
+    // Paginado: a Zebu ja esta em 745 clientes e o corte de 1000 do Supabase
+    // nao avisa que cortou — a loja simplesmente deixaria de achar o cliente
+    // na busca, sem erro nenhum na tela.
+    const { data, error } = await fetchAll(() => supabase
       .from('clientes')
       .select('*')
       .order('nome', { ascending: true })
+      .order('id'))
 
     if (error) setError(error.message)
     else setClientes(data ?? [])

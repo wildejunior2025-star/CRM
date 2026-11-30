@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { supabase } from '../../lib/supabaseClient'
+import { supabase, fetchAll } from '../../lib/supabaseClient'
 import { useAuth } from '../../hooks/useAuth'
 import { FORMAS, hojeIso, cancelarPagamento, dinheiro, dataBr } from '../../lib/academiaPagamento'
 import SenhaCaixa from './SenhaCaixa'
@@ -29,18 +29,23 @@ export default function AcademiaPagamentos() {
   const carregar = useCallback(async () => {
     setCarregando(true)
     const [{ data: lista }, { data: doMes }] = await Promise.all([
-      supabase
+      // Paginado: o periodo e escolhido na tela, e um ano inteiro de
+      // mensalidades ja passa de 1000 linhas — o total do caixa sairia MENOR
+      // do que o de verdade, sem erro nenhum aparecer.
+      fetchAll(() => supabase
         .from('academia_pagamentos')
         .select('*, academia_alunos(nome, matricula)')
         .eq('empresa_id', empresa.id)
         .gte('data', de)
         .lte('data', ate)
-        .order('criado_em', { ascending: false }),
-      supabase
+        .order('criado_em', { ascending: false })
+        .order('id')),
+      fetchAll(() => supabase
         .from('academia_pagamentos')
         .select('valor, cancelado')
         .eq('empresa_id', empresa.id)
-        .gte('data', primeiroDiaDoMes()),
+        .gte('data', primeiroDiaDoMes())
+        .order('id')),
     ])
     setPagamentos(lista || [])
     const validos = (doMes || []).filter(p => !p.cancelado)

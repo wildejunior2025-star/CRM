@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { supabase } from '../lib/supabaseClient'
+import { supabase, fetchAll } from '../lib/supabaseClient'
 import { useAuth } from '../hooks/useAuth'
 import { useChamados } from '../hooks/useChamados'
 import '../components/Page.css'
@@ -234,7 +234,10 @@ export default function WhatsAppConversas() {
     const [convRes, cliRes, pausaRes] = await Promise.all([
       supabase.from('whatsapp_conversas').select('phone, role, content, created_at')
         .eq('empresa_id', empresaId).order('created_at', { ascending: false }).limit(4000),
-      supabase.from('clientes').select('nome, telefone').eq('empresa_id', empresaId),
+      // Paginado: passando de 1000 clientes, as conversas dos ultimos
+      // passariam a mostrar o numero cru no lugar do nome.
+      fetchAll(() => supabase.from('clientes').select('nome, telefone')
+        .eq('empresa_id', empresaId).order('id')),
       // A pausa que já venceu não é pausa: mostrar "Robô pausado" nela faria a
       // loja apertar Reativar num número que o robô já voltou a atender.
       supabase.from('whatsapp_bot_pausado').select('phone, expira_em').eq('empresa_id', empresaId),
