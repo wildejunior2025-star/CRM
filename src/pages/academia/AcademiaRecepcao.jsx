@@ -18,20 +18,22 @@ import { liberarCatraca, conectarCatraca, fecharPorta, serialSuportado, catracaC
 // com uma aluna, com o limite em 0,5 e 2 leituras). Daí os números abaixo
 // ficarem apertados — e o aprendizado automático, que gravava a leitura da
 // catraca na ficha do aluno, foi tirado: era ele que gravava o rosto errado.
-// Quantas leituras seguidas exigir antes de liberar. Era 3 pra todo mundo, e
-// 3 leituras e o tempo que o aluno passa PARADO na frente da camera.
+// Quantas leituras seguidas exigir antes de liberar. SEMPRE 3 — nao mexa.
 //
-// Medido nos 2.890 acessos ja registrados: a distancia mediana e 0,348, e
-// 57% das leituras ficam abaixo de 0,36. O unico caso de pessoa errada que
-// ja aconteceu aqui bateu 0,481 — longe. Entao quem chega bem abaixo do
-// limite, e com o segundo colocado bem atras, nao precisa de 3 provas:
-//   ate 0,36 com margem folgada → 1 leitura  (reconhece andando)
-//   ate 0,41                    → 2 leituras
-//   ate 0,44 (o limite)         → 3 leituras
-const CERTEZA_ALTA = 0.36        // abaixo disso, e com margem, uma leitura basta
-const CERTEZA_BOA = 0.41         // abaixo disso, duas
-const MARGEM_SEGURA = 0.08       // o segundo colocado tem que estar bem atras
-const CONFIRMAR_LEITURAS = 3     // o caso mais apertado, encostado no limite
+// Em 13/11 eu troquei isso por um atalho de velocidade: quem chegasse bem
+// abaixo do limite passava com 1 leitura so, quem chegasse perto com 2. Na
+// pratica 39% das entradas passaram a abrir na primeira leitura. Ganhou
+// menos de um segundo e custou precisao, que e o contrario do que a academia
+// precisa: em 30/11 o dono pediu pra voltar ao de antes, porque a catraca
+// estava abrindo no nome errado.
+//
+// E o motivo e simples, e ja tinha me mordido em 13/11: a distancia NAO diz
+// se a leitura foi boa. Uma leitura ruim (rosto borrado, meio de lado, luz
+// de tras) cai em qualquer lugar, inclusive bem perto de outra pessoa, e nao
+// tem nada DENTRO dela que denuncie isso. Quem denuncia e a leitura
+// SEGUINTE, que cai em outro lugar. Tres leituras seguidas no mesmo aluno e
+// a unica prova barata que existe. Velocidade nao se compra daqui.
+const CONFIRMAR_LEITURAS = 3
 const LEITURA_LENTA_MS = 330      // acima disso o detector baixa pra nao deixar o aluno esperando
 // De quanto em quanto tempo tenta religar a catraca sozinha. Eram 20 s, e
 // nesses 20 s o aluno ficava parado na porta sem ninguem entender por que.
@@ -215,6 +217,7 @@ export default function AcademiaRecepcao() {
     let candidato = null
     let seguidas = 0
     let desconhecidas = 0
+    let empatadas = 0      // leituras seguidas em que dois alunos ficaram colados
     let cartaoAte = 0
     let cartaoAtualId = null
     let tempos = []
@@ -342,16 +345,28 @@ export default function AcademiaRecepcao() {
         }
 
         const achado = acharAluno(r.descritor, alunosRef.current)
+        // Dois alunos colados na mesma leitura. Nao libera nem um nem outro:
+        // diz os dois nomes, que e o que a recepcao precisa pra resolver —
+        // quase sempre e a mesma pessoa cadastrada duas vezes.
+        if (achado?.empate) {
+          candidato = null; seguidas = 0
+          setDiag(d => ({ ...d, dist: achado.distancia, margem: achado.margem }))
+          empatadas++
+          if (empatadas === DESCONHECIDO_LEITURAS && Date.now() > cartaoAte) {
+            cartaoAtualId = null
+            mostrar({ empate: [achado.aluno.nome, achado.outro.nome] })
+          }
+          await esperar(0)
+          continue
+        }
+        empatadas = 0
         if (achado) {
           setDiag(d => ({ ...d, dist: achado.distancia, margem: achado.margem }))
           desconhecidas = 0
           if (candidato === achado.aluno.id) seguidas++
           else { candidato = achado.aluno.id; seguidas = 1 }
           const jaNaTela = cartaoAtualId === achado.aluno.id && Date.now() < cartaoAte - 1000
-          const precisa = achado.distancia < CERTEZA_ALTA && achado.margem >= MARGEM_SEGURA ? 1
-            : achado.distancia < CERTEZA_BOA ? 2
-              : CONFIRMAR_LEITURAS
-          if (seguidas >= precisa && !jaNaTela) liberarResultado(achado, seguidas)
+          if (seguidas >= CONFIRMAR_LEITURAS && !jaNaTela) liberarResultado(achado, seguidas)
         } else {
           candidato = null; seguidas = 0
           desconhecidas++
@@ -583,6 +598,19 @@ function CartaoAcesso({ cartao }) {
         <div className="ac-rec-icone">?</div>
         <h2>Não reconhecido</h2>
         <p>Procure a recepção</p>
+      </div>
+    )
+  }
+  // Esse rosto serve pra dois cadastros. Mostrar os dois nomes é o que
+  // resolve: é assim que a recepção descobre que a mesma pessoa está
+  // cadastrada duas vezes — e enquanto estiver, a catraca não abre.
+  if (cartao.empate) {
+    return (
+      <div className="ac-rec-cartao ac-rec-desconhecido">
+        <div className="ac-rec-icone">!</div>
+        <h2>Dois cadastros com esse rosto</h2>
+        <p>{cartao.empate.join('  ·  ')}</p>
+        <p>Procure a recepção pra apagar o repetido</p>
       </div>
     )
   }

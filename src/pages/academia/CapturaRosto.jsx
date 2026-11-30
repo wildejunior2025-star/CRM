@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  carregarFaceApi, lerRosto, ligarCamera, desligarCamera, miniaturaDoRosto, acharAluno,
+  carregarFaceApi, lerRosto, ligarCamera, desligarCamera, miniaturaDoRosto, rostoMaisParecido,
   sairTelaCheia, GIRO_LADO, cameraPadrao, guardarCamera, amostrasQueCombinam,
 } from '../../lib/reconhecimentoFacial'
 
@@ -14,6 +14,15 @@ import {
 
 const AMOSTRAS = 4
 const PAUSA = 150 // ms entre uma amostra e a outra, pra não pegar o mesmo quadro
+
+// Esse rosto já é de outra ficha? Dois limites, porque as duas coisas doem:
+//  - abaixo de 0,40 é, na prática, a mesma pessoa. Salvar assim cria duas
+//    fichas com o mesmo rosto e a catraca passa a sortear qual abrir — foi
+//    isso que fez a Mercya aparecer como "vencida" tendo pago (30/11/2026).
+//  - entre 0,40 e 0,50 ainda não é a mesma pessoa, mas é perto o bastante
+//    pra catraca hesitar. Vale avisar e deixar decidir.
+const JA_E_DE_ALGUEM = 0.40
+const PARECIDO_DEMAIS = 0.50
 
 export default function CapturaRosto({ alunos, onPronto, onCancelar }) {
   const videoRef = useRef(null)
@@ -102,11 +111,27 @@ export default function CapturaRosto({ alunos, onPronto, onCancelar }) {
     descritores.length = 0
     descritores.push(...bons)
 
-    // Já é outro aluno? Evita cadastrar a mesma pessoa duas vezes.
-    const repetido = acharAluno(descritores[0], alunos)
-    if (repetido && !window.confirm(`Esse rosto parece com ${repetido.aluno.nome}, que já está cadastrado. Salvar assim mesmo?`)) {
-      tirarDeNovo()
-      return
+    // Já é de outra ficha? Isto aqui era feito com o acharAluno e com UMA
+    // foto só, e tinha dois buracos. O primeiro: o acharAluno exige margem,
+    // então quando o rosto novo ficava colado em DOIS cadastros ele devolvia
+    // "ninguém" — justo o caso mais perigoso passava calado. O segundo: uma
+    // foto só; as outras três nem eram olhadas.
+    const dono = rostoMaisParecido(descritores, alunos)
+    if (dono && dono.distancia < PARECIDO_DEMAIS) {
+      const quem = `${dono.aluno.nome}${dono.aluno.matricula ? ` (matrícula ${dono.aluno.matricula})` : ''}`
+      const mesma = dono.distancia < JA_E_DE_ALGUEM
+      const pergunta = mesma
+        ? `ESSE ROSTO JÁ É DE ${quem.toUpperCase()}.\n\n`
+          + 'Se for a mesma pessoa, NÃO salve: cancele e use a ficha que já existe — '
+          + 'duas fichas com o mesmo rosto fazem a catraca abrir na errada e dizer '
+          + '"vencida" pra quem pagou.\n\nSalvar assim mesmo?'
+        : `Esse rosto é bem parecido com o de ${quem}.\n\n`
+          + 'Na catraca os dois podem se confundir. Vale tirar de novo, com mais luz '
+          + 'e o rosto de frente.\n\nSalvar assim mesmo?'
+      if (!window.confirm(pergunta)) {
+        tirarDeNovo()
+        return
+      }
     }
     // Antes de usar, mostra a foto grande e pergunta se ficou boa.
     setResultado({ descritores, foto })

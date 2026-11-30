@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { supabase } from '../../lib/supabaseClient'
+import { supabase, fetchAll } from '../../lib/supabaseClient'
 import SenhaCaixa from './SenhaCaixa'
 import { caixaLiberado } from '../../lib/caixaAcademia'
 import { useAuth } from '../../hooks/useAuth'
@@ -311,6 +311,25 @@ function FormAluno({ aluno, alunos, empresaId, onFechar }) {
   const [cameraAberta, setCameraAberta] = useState(false)
   const [pedindoSenha, setPedindoSenha] = useState(false)
 
+  // Pra saber se o rosto novo já é de alguém, a lista da tela não serve: ela
+  // traz só os alunos ativos. A catraca reconhece TODA ficha que tiver rosto,
+  // inclusive a de quem está como sumido — então a conferência do cadastro
+  // tem que olhar o mesmo bolo que a catraca olha, senão ela deixa passar
+  // justo a ficha repetida. Só busca quando a câmera abre, que é pesado.
+  const [rostosDaCasa, setRostosDaCasa] = useState(alunos)
+  useEffect(() => {
+    if (!cameraAberta) return undefined
+    let valeu = true
+    fetchAll(() => supabase
+      .from('academia_alunos')
+      .select('id, nome, matricula, descritores')
+      .eq('empresa_id', empresaId)
+      .not('descritores', 'is', null)
+      .order('id'))
+      .then(({ data }) => { if (valeu && data?.length) setRostosDaCasa(data) })
+    return () => { valeu = false }
+  }, [cameraAberta, empresaId])
+
   const set = (k, v) => setDados(d => ({ ...d, [k]: v }))
   const fotoAtual = rosto?.foto || aluno?.foto
 
@@ -450,7 +469,7 @@ function FormAluno({ aluno, alunos, empresaId, onFechar }) {
         <div className="ac-form-rosto">
           {cameraAberta && (
             <CapturaRosto
-              alunos={alunos.filter(a => a.id !== aluno?.id)}
+              alunos={rostosDaCasa.filter(a => a.id !== aluno?.id)}
               onPronto={r => { setRosto(r); setCameraAberta(false) }}
               onCancelar={() => setCameraAberta(false)}
             />

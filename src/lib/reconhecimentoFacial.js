@@ -20,7 +20,16 @@ export const LIMITE_MESMA_PESSOA = 0.44
 // E não basta estar abaixo do limite: o segundo colocado (outro aluno) tem
 // que ficar bem atrás. Quando dois alunos disputam de perto a leitura está
 // ruim demais pra decidir, e aí é melhor não reconhecer ninguém.
-export const MARGEM_MINIMA = 0.05
+//
+// 30/11/2026: era 0,05 e deixou passar o caso que o dono reclamou. A aluna
+// Mercya tinha DUAS fichas (a recepção cadastrou de novo no dia 30/10, um
+// minuto antes de receber a mensalidade na ficha antiga). No dia 26/11 a
+// catraca leu o rosto dela a 0,365 da ficha nova e 0,420 da antiga — margem
+// 0,055, passou raspando — e abriu no nome da ficha SEM pagamento: "vencida"
+// pra quem tinha pago. Medido nas 1.331 leituras guardadas, a margem mediana
+// é 0,150 e só 4,7% ficam abaixo de 0,08. Ou seja: exigir 0,08 não atrapalha
+// quem tem a ficha certa, e barra justamente a leitura que não dá pra decidir.
+export const MARGEM_MINIMA = 0.08
 
 let carregando = null
 
@@ -267,9 +276,15 @@ export function rostoInteiroNaTela(caixa, video) {
 // Só devolve alguém quando as duas coisas valem: a distância está abaixo do
 // limite E o aluno seguinte está pelo menos MARGEM_MINIMA atrás. Devolve
 // também a margem, que a recepção mostra no diagnóstico.
+//
+// Quando os dois primeiros ficam colados devolve { empate }, com os dois
+// nomes. Antes isso virava um "não reconhecido" igual ao de quem não tem
+// cadastro, e ninguém na academia descobria o motivo de verdade: quase
+// sempre é a MESMA PESSOA em duas fichas, e enquanto ninguém apaga uma
+// delas a catraca vai ficar sorteando qual das duas abrir.
 export function acharAluno(descritor, alunos) {
   let melhor = null      // { aluno, distancia }
-  let segundo = Infinity // melhor distância de um aluno DIFERENTE do melhor
+  let segundo = null     // o melhor de um aluno DIFERENTE do melhor
   for (const aluno of alunos) {
     let desta = Infinity
     for (const d of aluno.descritores || []) {
@@ -278,16 +293,36 @@ export function acharAluno(descritor, alunos) {
     }
     if (desta === Infinity) continue
     if (!melhor || desta < melhor.distancia) {
-      if (melhor) segundo = Math.min(segundo, melhor.distancia)
+      if (melhor) segundo = melhor
       melhor = { aluno, distancia: desta }
-    } else {
-      segundo = Math.min(segundo, desta)
+    } else if (!segundo || desta < segundo.distancia) {
+      segundo = { aluno, distancia: desta }
     }
   }
   if (!melhor || melhor.distancia >= LIMITE_MESMA_PESSOA) return null
-  const margem = segundo - melhor.distancia
-  if (margem < MARGEM_MINIMA) return null
+  const margem = segundo ? segundo.distancia - melhor.distancia : Infinity
+  if (margem < MARGEM_MINIMA) {
+    return { empate: true, aluno: melhor.aluno, outro: segundo.aluno, distancia: melhor.distancia, margem }
+  }
   return { ...melhor, margem }
+}
+
+// Esse rosto já é de alguém? Diferente do acharAluno: compara TODAS as fotos
+// recém-tiradas contra TODAS as fichas e devolve a mais parecida, sem exigir
+// margem nenhuma. É pro cadastro, não pra catraca — no cadastro o perigo é
+// justamente o empate: dois alunos colados faziam o acharAluno devolver
+// "ninguém", e a ficha repetida era salva sem um pio.
+export function rostoMaisParecido(descritores, alunos) {
+  let melhor = null
+  for (const aluno of alunos) {
+    for (const d of aluno.descritores || []) {
+      for (const meu of descritores) {
+        const dist = distancia(meu, d)
+        if (!melhor || dist < melhor.distancia) melhor = { aluno, distancia: dist }
+      }
+    }
+  }
+  return melhor
 }
 
 // Qual câmera o cadastro usa neste aparelho. A de TRÁS do celular tem bem mais
