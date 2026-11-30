@@ -131,8 +131,12 @@ function agendadoAindaVai(pedido) {
 
 // De quando começa a contar o tempo de aceite. No agendado é da HORA COMBINADA:
 // contar da criação faria o pedido feito de manhã nascer expirado à tarde.
+// No PIX é do PAGAMENTO (`aguardando_desde`): contando da criação, quem demorava
+// pra pagar chegava na loja com o prazo no fim ou já vencido (Zebu, 30/11/2026).
 function inicioDoAceite(pedido) {
-  return relogioDoPedido(pedido) || pedido?.aguardando_desde || pedido?.created_at
+  const base = relogioDoPedido(pedido)
+  const pago = pedido?.aguardando_desde
+  return pago && new Date(pago) > new Date(base) ? pago : base
 }
 
 function getTempoRestante(createdAt, aguardandoDesde) {
@@ -4114,7 +4118,7 @@ function CardPedido({ pedido, onConfirmar, onRecusar, onExpirado, onAvancar, onE
   // urgencia afeta a borda esquerda (só faz sentido para aguardando)
   // ATENÇÃO: getUrgencia retorna 'ok' | 'atencao' | 'critico' — o CSS usa as mesmas strings
   const urgenciaAtual = pedido.status === 'aguardando'
-    ? getUrgencia(getTempoRestante(pedido.created_at, pedido.aguardando_desde))
+    ? getUrgencia(getTempoRestante(inicioDoAceite(pedido), null))
     : 'ok'
 
   const badgeSt = BADGE_STATUS_COR[pedido.status] ?? BADGE_STATUS_COR.aguardando
@@ -8098,10 +8102,30 @@ export default function PainelPedidos() {
       if (!['aguardando', 'confirmado'].includes(p.status)) continue
       if (deveAutoImprimir() && !fwcImprimeRef.current) autoImprimirPedido(p)
       iniciarLoopSom()
-      if (p.status === 'aguardando' && aceitarAutoAtivo()) handleConfirmar(p.id, tempoPrevistoMin(p, empresa), p)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pedidos, ticAgenda])
+
+  // ── ACEITE AUTOMÁTICO: um lugar só, olhando a LISTA ──
+  // Morava dentro do aviso em tempo real. Pedido que entrava pela recarga (30s,
+  // volta pra aba, reconexão) ou que já esperava quando a tela abriu tocava e
+  // ficava parado até o relógio cancelar e estornar o PIX (Zebu, 30/11/2026).
+  // Venha de onde vier, ele passa por aqui. Prazo vencido não é aceito: o
+  // relógio do cartão cuida dele.
+  const aceiteTentadoRef = useRef(new Set())
+  useEffect(() => {
+    const tentados = aceiteTentadoRef.current
+    for (const p of pedidos) {
+      // Já saiu de 'aguardando': se alguém voltar o passo, não aceita de novo.
+      if (p.status !== 'aguardando') { tentados.add(p.id); continue }
+      if (!aceitarAutoAtivo() || tentados.has(p.id) || ehAgendadoPendente(p)) continue
+      if (getTempoRestante(inicioDoAceite(p), null) === 0) continue
+      tentados.add(p.id)
+      handleConfirmar(p.id, tempoPrevistoMin(p, empresa), p)
+        .then(ok => { if (ok === false) tentados.delete(p.id) })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pedidos, ticAgenda, aceitarAuto])
 
   function patchConfigLocal(patch) {
     try {
@@ -10957,7 +10981,6 @@ export default function PainelPedidos() {
               }
               if (!guardado && novo.status === 'aguardando') {
                 iniciarLoopSom()
-                if (aceitarAutoAtivo()) handleConfirmar(novo.id, tempoPrevistoMin(novo, empresa), novo)
               }
             }
           } else if (payload.eventType === 'UPDATE') {
@@ -10975,7 +10998,6 @@ export default function PainelPedidos() {
                   if (!guardado && novo.status === 'aguardando') {
                     iniciarLoopSom()
                     if (deveAutoImprimir() && !fwcImprimeRef.current) autoImprimirPedido(novo)
-                    if (aceitarAutoAtivo()) handleConfirmar(novo.id, tempoPrevistoMin(novo, empresa), novo)
                   }
                   return [...prev, novo]
                 }
@@ -11155,10 +11177,16 @@ export default function PainelPedidos() {
       setPedidos(prev => prev.map(p => p.id === id ? { ...p, ...update } : p))
     }
 
-    const { error: erroAvanco } = await supabase
-      .from('pedidos_delivery')
-      .update(update)
-      .eq('id', id)
+    // No aceite só grava se o pedido AINDA espera: outro aparelho pode ter
+    // aceitado ou o prazo pode ter cancelado (e estornado) nesse meio tempo.
+    let gravacao = supabase.from('pedidos_delivery').update(update).eq('id', id)
+    if (aceitouAgora) gravacao = gravacao.eq('status', 'aguardando').select('id')
+    const { data: gravados, error: erroAvanco } = await gravacao
+
+    if (aceitouAgora && (erroAvanco || !gravados?.length)) {
+      carregarPedidos()
+      return !erroAvanco
+    }
 
     if (!erroAvanco && aceitouAgora && !ehAgendadoPendente(aceitouAgora)
         && deveAutoImprimir() && !fwcImprimeRef.current) {
@@ -11186,7 +11214,7 @@ export default function PainelPedidos() {
       extra.tempo_preparo_min = minutos
       extra.pronto_previsto_at = new Date(Date.now() + minutos * 60000).toISOString()
     }
-    await handleAvancar(id, 'confirmado', extra, pedidoDado)
+    return handleAvancar(id, 'confirmado', extra, pedidoDado)
   }
 
   async function handleConfirmarRecusa(id, motivo) {
@@ -11217,7 +11245,17 @@ export default function PainelPedidos() {
   }
 
   async function handleExpirado(id) {
-    const pedido = pedidos.find(p => p.id === id)
+    // Confere no banco antes de cancelar: tela que dormiu acorda com a lista
+    // velha, e o estorno do PIX não pergunta se o pedido já foi aceito.
+    const { data: pedido } = await supabase
+      .from('pedidos_delivery')
+      .select('status, created_at, agendado_para, aguardando_desde, mp_payment_id')
+      .eq('id', id)
+      .maybeSingle()
+    if (pedido?.status !== 'aguardando' || getTempoRestante(inicioDoAceite(pedido), null) > 0) {
+      carregarPedidos()
+      return
+    }
     setPedidos(prev => prev.filter(p => p.id !== id))
 
     if (pedido?.mp_payment_id) {
