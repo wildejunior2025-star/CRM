@@ -52,6 +52,12 @@ const RECARREGAR_ALUNOS_MS = 10 * 60 * 1000
 // catraca. Isso vem so com id/vencimento/ativo, que e leve, de 20 em 20
 // segundos — era por isso que quem acabava de pagar levava "Vencida" na cara.
 const SITUACAO_MS = 20 * 1000
+// A tela da catraca nao e recarregada por ninguem: fica aberta dia e noite.
+// Em 30/11/2026 publiquei uma correcao as 20h10 e as 21h47 o PC da academia
+// ainda estava liberando aluno com 1 leitura, ou seja, na versao velha —
+// corrigir nao adianta se a tela nao troca de versao sozinha. De 5 em 5
+// minutos, com a tela parada, ela procura versao nova e entra nela.
+const VERSAO_MS = 5 * 60 * 1000
 
 // Prova de vida (pedir pra virar o rosto antes de liberar) FOI TIRADA em
 // 08/10, a pedido do dono: lá ninguém vai tentar entrar mostrando a foto de
@@ -309,7 +315,9 @@ export default function AcademiaRecepcao() {
           const motor = window.faceapi?.tf?.getBackend?.()
           const placa = placaDeVideo()
           msRef.current = Math.round(media)
-          motorRef.current = motor ? `${motor} ${detectorAtual()} ${placa}`.slice(0, 80) : null
+          // A versao vai junto: e por ela que da pra saber, sem ir ate la, se
+          // o PC da catraca ja pegou a correcao ou ainda esta na versao velha.
+          motorRef.current = `v${__FWC_VERSAO__} ${motor || '?'} ${detectorAtual()} ${placa}`.slice(0, 80)
           setDiag(d => ({ ...d, ms: Math.round(media), detector: detectorAtual(), backend: motor, placa }))
           tempos = []
         }
@@ -448,6 +456,12 @@ export default function AcademiaRecepcao() {
 
     const recarga = setInterval(carregarAlunos, RECARREGAR_ALUNOS_MS)
     const situacao = setInterval(atualizarSituacao, SITUACAO_MS)
+    // Só quando não tem ninguém no cartão: recarregar com um aluno na frente
+    // da câmera faria ele ficar olhando pra tela preta sem entender.
+    const versao = setInterval(() => {
+      if (cartaoAte > Date.now()) return
+      window.__fwcChecarVersao?.()
+    }, VERSAO_MS)
     // Sem ninguém na recepção: se a catraca desconectou, tenta de novo sozinha.
     // Sem ninguém na recepção: se a catraca desconectou, tenta de novo sozinha.
     // Num computador que já abriu a catraca uma vez, QUALQUER estado diferente
@@ -464,6 +478,7 @@ export default function AcademiaRecepcao() {
       vivo = false
       clearInterval(recarga)
       clearInterval(situacao)
+      clearInterval(versao)
       clearInterval(reconecta)
       clearTimeout(timerCartao)
       desligarCamera(stream)
@@ -583,6 +598,7 @@ export default function AcademiaRecepcao() {
             leitura {diag.ms} ms · {diag.backend}{diag.placa ? ` (${diag.placa})` : ''}{diag.detector ? ` · detector ${diag.detector}` : ''}{diag.res ? ` · câmera ${diag.res}` : ''}
             {diag.dist != null ? ` · distância ${diag.dist.toFixed(3)}` : ''}
             {diag.margem != null && diag.margem !== Infinity ? ` · margem ${diag.margem.toFixed(3)}` : ''}
+            {` · versão ${__FWC_VERSAO__}`}
           </div>
         )}
         <Link to="/" className="ac-rec-voltar">← Alunos</Link>

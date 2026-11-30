@@ -3,7 +3,14 @@ import react from '@vitejs/plugin-react'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import { VitePWA } from 'vite-plugin-pwa'
 
+// Carimbo da versao (AAMMDDhhmm do momento do build). A catraca da academia
+// fica ligada dia e noite e ninguem recarrega a pagina: sem um carimbo na
+// tela nao da pra saber, de longe, se o PC pegou a correcao ou nao. Em
+// 30/11/2026 publiquei as 20h10 e as 21h47 o PC ainda rodava a versao velha.
+const CARIMBO = new Date().toISOString().slice(2, 16).replace(/[-T:]/g, '')
+
 export default defineConfig({
+  define: { __FWC_VERSAO__: JSON.stringify(CARIMBO) },
   plugins: [
     react(),
     cloudflare(),

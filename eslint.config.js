@@ -14,7 +14,8 @@ export default defineConfig([
       reactRefresh.configs.vite,
     ],
     languageOptions: {
-      globals: globals.browser,
+      // __FWC_VERSAO__ e trocado pelo carimbo do build no vite.config.
+      globals: { ...globals.browser, __FWC_VERSAO__: 'readonly' },
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
     rules: {
