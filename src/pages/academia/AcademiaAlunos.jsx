@@ -574,6 +574,8 @@ function ReceberMensalidade({ aluno, empresaId, onFechar }) {
   const [jaPagouHoje, setJaPagouHoje] = useState(null)
   // Destrava a segunda mensalidade do mesmo dia.
   const [outroPagamento, setOutroPagamento] = useState(false)
+  // Destrava deixar o aluno com quase dois meses de prazo de uma vez.
+  const [doisMesesMesmo, setDoisMesesMesmo] = useState(false)
 
   const num = t => Number(String(t).replace(',', '.')) || 0
   const totalDividido = num(valor) + num(valor2)
@@ -590,6 +592,21 @@ function ReceberMensalidade({ aluno, empresaId, onFechar }) {
     ? Math.round((new Date(aluno.vencimento + 'T00:00:00') - new Date(data + 'T00:00:00')) / 86400000)
     : 0
   const aindaTemPrazo = diasQueFaltam > 3
+
+  // Com quanto prazo o aluno FICA depois de gravar. Pagar uma mensalidade e
+  // sair com quase dois meses pagos nao acontece na vida real: e sinal de que
+  // somaram em cima de um vencimento que ja estava la na frente. Foi o caso da
+  // manuela de menezes em 30/11/2026 — estava em dia ate 23/12, recebeu uma
+  // mensalidade e saiu vencendo 23/01. A tela ja avisava que ela tinha prazo,
+  // mas dava pra confirmar por cima; agora, como no pagamento repetido do
+  // mesmo dia, so passa quem marcar que e isso mesmo.
+  //
+  // So vale quando o balcao escolheu UM mes. Quem escolhe 2, 3 ou 12 meses
+  // esta dizendo na cara que o aluno pagou adiantado, e aí nao tem o que
+  // perguntar.
+  const diasDepois = Math.round(
+    (new Date(novoVencimento + 'T00:00:00') - new Date(data + 'T00:00:00')) / 86400000)
+  const prazoDemais = !primeira && meses === 1 && diasDepois > 45
 
   // Ja recebeu dessa pessoa hoje? Dois cliques no Renovar somavam dois meses
   // sem ninguem perceber (foi o caso da Daize Stella em 13/10).
@@ -613,6 +630,9 @@ function ReceberMensalidade({ aluno, empresaId, onFechar }) {
     if (gravando.current) return
     if (jaPagouHoje && !outroPagamento) {
       return setErro('Esta pessoa já pagou hoje. Se for outro pagamento mesmo, marque a caixinha acima.')
+    }
+    if (prazoDemais && !doisMesesMesmo) {
+      return setErro('Assim o aluno fica com quase dois meses pagos. Escolha "Contar de hoje" ou marque a caixinha.')
     }
     const v1 = num(valor)
     const v2 = num(valor2)
@@ -700,6 +720,21 @@ function ReceberMensalidade({ aluno, empresaId, onFechar }) {
           </div>
         )}
 
+        {/* Uma mensalidade que deixa o aluno quase dois meses pago. Quase
+            sempre é soma em cima de um vencimento já adiantado. */}
+        {prazoDemais && (
+          <div className="ac-erro">
+            Assim {aluno.nome.split(' ')[0]} fica pago até <b>{dataBr(novoVencimento)}</b> — são{' '}
+            <b>{diasDepois} dias</b> de uma mensalidade só.
+            {aindaTemPrazo && <> Se ela está pagando só o mês, marque <b>&ldquo;Contar de hoje&rdquo;</b> ali em cima.</>}
+            <label className="ac-check" style={{ marginTop: 8 }}>
+              <input type="checkbox" checked={doisMesesMesmo}
+                onChange={e => setDoisMesesMesmo(e.target.checked)} />
+              É isso mesmo, ela está pagando dois meses de uma vez
+            </label>
+          </div>
+        )}
+
         <div className="ac-dupla">
           <label>{dividido ? 'Valor da 1ª forma' : 'Valor pago'}
             <input inputMode="decimal" value={valor} onChange={e => setValor(e.target.value)} autoFocus />
@@ -751,7 +786,8 @@ function ReceberMensalidade({ aluno, empresaId, onFechar }) {
           <button type="button" className="btn btn-secondary" onClick={() => onFechar(false)} disabled={salvando}>
             {primeira ? 'Não pagou ainda' : 'Cancelar'}
           </button>
-          <button className="btn btn-primary" disabled={salvando || (!!jaPagouHoje && !outroPagamento)}>
+          <button className="btn btn-primary"
+            disabled={salvando || (!!jaPagouHoje && !outroPagamento) || (prazoDemais && !doisMesesMesmo)}>
             {salvando ? 'Salvando...' : 'Confirmar pagamento'}
           </button>
         </div>
