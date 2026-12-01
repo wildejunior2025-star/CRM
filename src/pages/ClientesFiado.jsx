@@ -35,6 +35,12 @@ const FORMAS = [
   { id: 'credito', label: 'Crédito' },
   { id: 'debito', label: 'Débito' },
   { id: 'transferencia', label: 'Transferência' },
+  // Vales (mig 0388): só aparecem pra loja que ligou a bandeira em
+  // Minha Loja → Pagamento. No caixa caem no card "Vales".
+  { id: 'pluxee', label: 'Pluxee', soSeLigada: true },
+  { id: 'alelo', label: 'Alelo', soSeLigada: true },
+  { id: 'vr', label: 'VR', soSeLigada: true },
+  { id: 'ticket', label: 'Ticket', soSeLigada: true },
 ]
 
 // Marca o recebimento de fiado e separa do pagamento de mesa no histórico.
@@ -238,6 +244,9 @@ export default function ClientesFiado({ empresaId }) {
   const [cobranca, setCobranca] = useState(null)
   const [montandoCob, setMontandoCob] = useState(null)
   const [nomeLoja, setNomeLoja] = useState('')
+  const [formasDaLoja, setFormasDaLoja] = useState([])
+  // `atual` mantém na lista a forma já gravada, mesmo que a loja a tenha desligado.
+  const formasPraEscolher = atual => FORMAS.filter(f => !f.soSeLigada || formasDaLoja.includes(f.id) || f.id === atual)
   const [salvandoTel, setSalvandoTel] = useState(false)
   // Recebimento com a forma trocada na hora do aperto: id do pagamento em edição.
   const [formaEdit, setFormaEdit] = useState(null)
@@ -359,8 +368,11 @@ export default function ClientesFiado({ empresaId }) {
 
   useEffect(() => {
     if (!empresaId) return
-    supabase.from('empresas').select('nome').eq('id', empresaId).maybeSingle()
-      .then(({ data }) => setNomeLoja(data?.nome ?? 'nossa loja'))
+    supabase.from('empresas').select('nome, formas_pagamento').eq('id', empresaId).maybeSingle()
+      .then(({ data }) => {
+        setNomeLoja(data?.nome ?? 'nossa loja')
+        setFormasDaLoja(Array.isArray(data?.formas_pagamento) ? data.formas_pagamento : [])
+      })
   }, [empresaId])
 
   // Registra o recebimento. É a linha em `pagamentos` que abate o saldo: a view
@@ -597,7 +609,7 @@ export default function ClientesFiado({ empresaId }) {
                               onChange={e => setRecebendo(r => ({ ...r, forma: e.target.value }))}
                               style={{ padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)',
                                 background: 'var(--input-bg, var(--bg))', color: 'var(--text)', fontSize: 13.5 }}>
-                              {FORMAS.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
+                              {formasPraEscolher().map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
                             </select>
 
                             <button type="button" onClick={() => receber(l)} disabled={salvando}
@@ -802,7 +814,7 @@ export default function ClientesFiado({ empresaId }) {
                         onBlur={() => setFormaEdit(null)}
                         style={{ padding: '4px 6px', borderRadius: 6, fontSize: 12.5,
                           border: '1.5px solid var(--primary)', background: 'var(--bg)', color: 'var(--text)' }}>
-                        {FORMAS.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
+                        {formasPraEscolher(p.forma_pagamento).map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
                       </select>
                     ) : ehAdmin ? (
                       <button type="button" onClick={() => setFormaEdit(p.id)}

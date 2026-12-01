@@ -1357,7 +1357,7 @@ O que foi contado nesse dia é apagado e os valores voltam a ser calculados ao v
                   compara "entrou" com "vendi", não bate, e não sabe por quê. */}
               {Number(resumo.recebimentos_fiado) > 0 && (
                 <div className="card dashboard-card"
-                  {...cardClicavel({ titulo: 'Fiado antigo recebido', formas: ['dinheiro', 'pix', 'cartao', 'credito', 'debito', 'transferencia'], soFiadoAntigo: true }, { borderLeft: '3px solid #d97706' })}>
+                  {...cardClicavel({ titulo: 'Fiado antigo recebido', formas: ['dinheiro', 'pix', 'cartao', 'credito', 'debito', 'transferencia', 'pluxee', 'alelo', 'vr', 'ticket'], soFiadoAntigo: true }, { borderLeft: '3px solid #d97706' })}>
                   <div className="label">Fiado antigo recebido</div>
                   <div className="value" style={{ color: '#d97706' }}>R$ {Number(resumo.recebimentos_fiado).toFixed(2)}</div>
                   {/* Em que forma foi pago: o que veio em dinheiro está na gaveta,
@@ -1368,6 +1368,10 @@ O que foi contado nesse dia é apagado e os valores voltam a ser calculados ao v
                       ['📱 pix', resumo.recebimentos_fiado_pix],
                       ['💳 cartão', resumo.recebimentos_fiado_cartao],
                       ['🔁 transf.', resumo.recebimentos_fiado_transferencia],
+                      // O resumo não traz o fiado em vale separado: é o que sobra do total.
+                      ['🍽️ vale', Math.round((Number(resumo.recebimentos_fiado || 0)
+                        - Number(resumo.recebimentos_fiado_dinheiro || 0) - Number(resumo.recebimentos_fiado_pix || 0)
+                        - Number(resumo.recebimentos_fiado_cartao || 0) - Number(resumo.recebimentos_fiado_transferencia || 0)) * 100) / 100],
                     ].filter(([, v]) => Number(v) > 0)
                       .map(([lb, v]) => `${lb} R$ ${Number(v).toFixed(2)}`)
                       .join(' · ')}

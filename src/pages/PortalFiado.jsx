@@ -101,7 +101,8 @@ export default function PortalFiado() {
         <div className="portal-pagamentos-lista">
           {pagamentos.map(p => {
             const cores = FORMA_BADGE[p.forma_pagamento] ?? FORMA_BADGE.cartao
-            const forma = FORMAS_RECEBIMENTO.find(f => f.value === p.forma_pagamento)?.label ?? p.forma_pagamento
+            const forma = FORMAS_RECEBIMENTO.find(f => f.value === p.forma_pagamento)?.label
+              ?? { pluxee: 'Pluxee', alelo: 'Alelo', vr: 'VR', ticket: 'Ticket' }[p.forma_pagamento] ?? p.forma_pagamento
             const data = new Date(p.created_at)
 
             return (
