@@ -574,7 +574,7 @@ async function emitir(sb: any, pedidoId: string, cpf?: string, comandaId?: strin
   const ref = `nfce-${comandaId ?? pedidoId}`
   const nfce: Record<string, unknown> = {
     cnpj_emitente: cnpj,
-    data_emissao: new Date().toISOString(),
+    data_emissao: agoraBrasil(),
     natureza_operacao: "VENDA AO CONSUMIDOR",
     presenca_comprador: "1",
     modalidade_frete: "9",
@@ -714,7 +714,7 @@ async function simular(sb: any, req: Request, empresaId: string, itensIn: any[])
     method: "POST",
     headers: { "Authorization": authHeader(token), "Content-Type": "application/json" },
     body: JSON.stringify({
-      cnpj_emitente: cnpj, data_emissao: new Date().toISOString(),
+      cnpj_emitente: cnpj, data_emissao: agoraBrasil(),
       natureza_operacao: "VENDA AO CONSUMIDOR", presenca_comprador: "1", modalidade_frete: "9", local_destino: "1",
       items, formas_pagamento: [{ forma_pagamento: "01", valor_pagamento: Number(total.toFixed(2)) }],
     }),
@@ -793,6 +793,14 @@ async function cancelar(sb: any, req: Request, notaId?: string, justificativa?: 
   }
   await sb.from("nfce_notas").update({ status: "cancelada", motivo_rejeicao: `Cancelada: ${just}` }).eq("id", notaId)
   return { ok: true, mensagem: "Nota cancelada na SEFAZ." }
+}
+
+// Data de emissao no horario de Brasilia, com o fuso escrito (30/11/2026, Agv).
+// Em UTC, das 21h a meia-noite ja e "amanha": no ultimo dia do mes a chave da
+// nota saia com o mes seguinte e a SEFAZ rejeitava ("Digito Verificador da chave
+// de acesso composta invalida").
+function agoraBrasil(): string {
+  return new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 19) + "-03:00"
 }
 
 // Traduz o retorno do Focus pro nosso registro nfce_notas
