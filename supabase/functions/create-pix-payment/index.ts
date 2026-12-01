@@ -202,7 +202,18 @@ Deno.serve(async (req) => {
         p_lng:     pedido.endereco_lng ?? null,
         p_cidade:  pedido.endereco_cidade ?? null,
       })
-      const esperada = Number(taxaCerta ?? 0)
+      // Desconto no frete acima de um valor (mig 0470): o mínimo aceito cai.
+      let esperada = Number(taxaCerta ?? 0)
+      if (esperada > 0) {
+        const { data: comDesconto, error: errDesconto } = await supabaseSrv.rpc('taxa_entrega_com_desconto', {
+          p_empresa:  pedido.empresa_id,
+          p_taxa:     esperada,
+          p_subtotal: pedido.subtotal ?? 0,
+          p_lat:      pedido.endereco_lat ?? null,
+          p_lng:      pedido.endereco_lng ?? null,
+        })
+        if (!errDesconto && comDesconto != null) esperada = Number(comDesconto)
+      }
       if (esperada > 0 && Number(pedido.taxa_entrega ?? 0) < esperada - 0.009) {
         return new Response(JSON.stringify({
           error: `A taxa de entrega deste endereço é R$ ${esperada.toFixed(2).replace('.', ',')}. `
@@ -362,6 +373,7 @@ Deno.serve(async (req) => {
         total:                 partes ? totalPedido : totalCobrar,
         subtotal:              pedido.subtotal,
         taxa_entrega:          pedido.taxa_entrega,
+        frete_desconto:        Number(pedido.frete_desconto ?? 0) || 0,
         desconto:              desconto,
         pontos_usados:         pontosUsados,
         forma_pagamento:       partes ? 'dividido' : 'pix',

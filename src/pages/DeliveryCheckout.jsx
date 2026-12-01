@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { freteDesconto } from '../lib/freteDesconto'
 import { supabase } from '../lib/supabaseClient'
 import { registrarIndicacao } from '../lib/indicacao'
 import { getEnderecoAtivo } from '../utils/enderecoPortal'
@@ -1098,7 +1099,7 @@ export default function DeliveryCheckout() {
   useEffect(() => {
     if (!state?.empresaId) return
     supabase.from('empresas')
-      .select('endereco, numero, telefone_contato, bairro, cidade, estado, latitude, longitude, delivery_ativo, delivery_fechado_por, taxas_entrega_km, taxas_entrega_bairro, raio_entrega_km, pedido_minimo, aceita_retirada, aceita_entrega, formas_pagamento, chave_pix, pix_nome, horarios_funcionamento, feriados_fecha, agendamento_ativo, agendamento_dias, agendamento_antecedencia_min, agendamento_faixas, encomenda_ativa, encomenda_antecedencia_dias, encomenda_entrada_pct, encomenda_horas, repasse_credito_pct, repasse_debito_pct, repasse_cartao_pct, taxa_pela_rua, fator_rua')
+      .select('endereco, numero, telefone_contato, bairro, cidade, estado, latitude, longitude, delivery_ativo, delivery_fechado_por, taxas_entrega_km, taxas_entrega_bairro, raio_entrega_km, pedido_minimo, aceita_retirada, aceita_entrega, formas_pagamento, chave_pix, pix_nome, horarios_funcionamento, feriados_fecha, agendamento_ativo, agendamento_dias, agendamento_antecedencia_min, agendamento_faixas, encomenda_ativa, encomenda_antecedencia_dias, encomenda_entrada_pct, encomenda_horas, repasse_credito_pct, repasse_debito_pct, repasse_cartao_pct, taxa_pela_rua, fator_rua, frete_desconto_min, frete_desconto_valor, frete_desconto_km')
       .eq('id', state.empresaId)
       .maybeSingle()
       .then(({ data }) => setLojaEndereco(data ?? null))
@@ -1702,7 +1703,11 @@ export default function DeliveryCheckout() {
     if (bairroBate && ruaBate) return null
     return { rua: cepInfo.rua, bairro: cepInfo.bairro }
   })()
-  const taxaAplicada = taxaCalculada
+  // Desconto no frete acima de um valor (mig 0470). taxaCalculada é a cheia;
+  // taxaAplicada é o que o cliente paga.
+  const promoFrete = freteDesconto(lojaEndereco, { subtotal, taxa: taxaCalculada, distKm: distCliente })
+  const freteAbatido = tipo === 'entrega' && !taxaPendente && !bairroBloqueado && !foraDoRaio ? promoFrete.desconto : 0
+  const taxaAplicada = Math.round((taxaCalculada - freteAbatido) * 100) / 100
   const totalBruto = subtotal + taxaAplicada
   // O que vai pro funil: só a taxa que o cliente realmente viu. Enquanto ela
   // está indefinida (ou o bairro nem é atendido) o número seria chute, e chute
@@ -2461,6 +2466,7 @@ export default function DeliveryCheckout() {
         itens:        itensPedido,
         subtotal,
         taxa_entrega: taxaAplicada,
+        frete_desconto: freteAbatido,
         cashback_usado: cashbackUsado,
         total,
         tipo_entrega: tipo,
@@ -2497,6 +2503,15 @@ export default function DeliveryCheckout() {
         setErroGlobal(pixData?.error || 'Não consegui gerar o PIX agora. Tente dinheiro/cartão ou tente de novo.')
         return
       }
+      // Guarda a sacola antes de apagar: se o PIX vencer, a tela do pedido
+      // devolve ela e o cliente só finaliza de novo.
+      try {
+        Object.keys(localStorage).filter(k => k.startsWith('sacola_pix_')).forEach(k => localStorage.removeItem(k))
+        localStorage.setItem(`sacola_pix_${pixData.order_id}`, JSON.stringify({
+          sacola: localStorage.getItem(`sacola_${empresaId}`),
+          rascunho: localStorage.getItem('fwc_checkout_draft'),
+        }))
+      } catch { /* ok */ }
       lembrarCliente()
       registrarPedido(pixData.order_id, empresaId)
       anotarPedidoFeito(pixData.order_id)
@@ -2528,6 +2543,7 @@ export default function DeliveryCheckout() {
         itens: itensPedido,
         subtotal,
         taxa_entrega:   taxaAplicada,
+        frete_desconto: freteAbatido,
         cashback_usado: cashbackUsado,
         total,
         forma_pagamento: pagamentosPedido ? 'dividido' : form.pagamento,
@@ -3218,7 +3234,7 @@ export default function DeliveryCheckout() {
                         <div style={{ marginTop: 6, fontSize: 12.5, color: taxaPendente && !calculandoEntrega ? '#eab308' : 'var(--text-muted,#9aa)' }}>
                           {calculandoEntrega ? '⏳ Calculando a entrega pelo caminho da moto...'
                             : taxaPendente ? '⚠️ Confira o pino no mapa — é ele que define a taxa de entrega.'
-                            : `📏 Entrega calculada pela distância${pelaRua && rotaAtual?.km != null ? ` (${rotaAtual.km.toFixed(1).replace('.', ',')} km pela rua)` : ''}: R$ ${fmt(taxaAplicada)}`}
+                            : `📏 Entrega calculada pela distância${pelaRua && rotaAtual?.km != null ? ` (${rotaAtual.km.toFixed(1).replace('.', ',')} km pela rua)` : ''}: R$ ${fmt(taxaCalculada)}`}
                         </div>
                       )}
                     </div>
@@ -3529,7 +3545,10 @@ export default function DeliveryCheckout() {
                   </div>
                   <div className="dco-resumo-linha">
                     <span>{tipo === 'retirada' ? 'Retirada na loja' : 'Taxa de entrega'}</span>
-                    <span>{tipo === 'retirada' ? 'Grátis' : taxaPendente ? 'a calcular' : taxaAplicada === 0 ? 'Grátis' : `R$ ${fmt(taxaAplicada)}`}</span>
+                    <span>
+                      {freteAbatido > 0 && <s style={{ opacity: .6, marginRight: 6 }}>R$ {fmt(taxaCalculada)}</s>}
+                      {tipo === 'retirada' ? 'Grátis' : taxaPendente ? 'a calcular' : taxaAplicada === 0 ? 'Grátis' : `R$ ${fmt(taxaAplicada)}`}
+                    </span>
                   </div>
                   {cashbackUsado > 0 && (
                     <div className="dco-resumo-linha" style={{ color: '#16a34a' }}>
@@ -3554,6 +3573,14 @@ export default function DeliveryCheckout() {
                     </div>
                   ))}
                 </div>
+
+                {tipo === 'entrega' && promoFrete.ligada && !promoFrete.longe && !bairroBloqueado && !foraDoRaio && (promoFrete.falta > 0 || freteAbatido > 0) && (
+                  <div className="dco-erro-global" style={{ background: 'rgba(22,163,74,.12)', border: '1px solid #16a34a', color: '#16a34a' }}>
+                    {freteAbatido > 0
+                      ? <>🎉 Você ganhou <strong>{taxaAplicada === 0 ? 'frete grátis' : `R$ ${fmt(freteAbatido)} de desconto no frete`}</strong>!</>
+                      : <>🛵 Faltam <strong>R$ {fmt(promoFrete.falta)}</strong> em produtos pra ganhar <strong>{promoFrete.gratis ? 'frete grátis' : `R$ ${fmt(promoFrete.valor)} de desconto no frete`}</strong>{promoFrete.km > 0 && <> (até {String(promoFrete.km).replace('.', ',')} km)</>}.</>}
+                  </div>
+                )}
 
                 {faltaMinimo && (
                   <div className="dco-erro-global" style={{ background: 'rgba(217,119,6,.12)', border: '1px solid #d97706', color: '#d97706' }}>

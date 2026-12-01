@@ -38,6 +38,7 @@ export function rotuloValorEntregador(pedido) {
     // 'taxa' (mig 0393): o valor E a taxa que o cliente pagou. E o caso normal
     // desde que a tabela de km virou reserva — nao e edicao de ninguem.
     case 'taxa':      return { texto: '💵 taxa paga pelo cliente', editado: false }
+    case 'promo':     return { texto: '🎁 taxa cheia (a loja deu desconto no frete)', editado: false }
     case 'calculado': return { texto: '📍 calculada pelo sistema', editado: false }
     case 'motoboy':   return { texto: `✏️ editada pelo motoboy${sistema}`, editado: true }
     case 'dono':      return { texto: `✏️ editada pelo dono${sistema}`, editado: true }

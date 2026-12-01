@@ -534,6 +534,72 @@ function AlterarMeuPedido({ pedido, loja }) {
   )
 }
 
+// PIX vencido: o código foi cancelado (pix-expirar). A sacola que o checkout
+// guardou volta, e o cliente só finaliza de novo pra ganhar outro código.
+function PixVencido({ pedido, voltarPara }) {
+  function refazer() {
+    try {
+      const g = JSON.parse(localStorage.getItem(`sacola_pix_${pedido.id}`) || 'null')
+      if (g?.sacola) {
+        localStorage.setItem(`sacola_${pedido.empresa_id}`, g.sacola)
+        if (g.rascunho) localStorage.setItem('fwc_checkout_draft', g.rascunho)
+        sessionStorage.setItem('dloja-abrir-sacola', '1')
+      }
+    } catch { /* sem armazenamento: só volta pra loja */ }
+    window.location.assign(voltarPara)
+  }
+  return (
+    <div role="alert" style={{ background: '#fee2e2', color: '#7f1d1d', border: '3px solid #dc2626', borderRadius: 14, padding: '22px 16px', textAlign: 'center' }}>
+      <div style={{ fontSize: 22, fontWeight: 900, lineHeight: 1.25 }}>⛔ O tempo para pagar acabou</div>
+      <p style={{ fontSize: 15, lineHeight: 1.5, margin: '10px 0 16px' }}>
+        Este Pix foi cancelado, não pague mais este código.
+        Faça o pedido de novo para gerar um novo copia e cola.
+      </p>
+      <button type="button" onClick={refazer} style={{ display: 'block', width: '100%', background: '#dc2626', color: '#fff', fontWeight: 800, fontSize: 16, border: 'none', borderRadius: 10, padding: '14px 0', cursor: 'pointer' }}>
+        Pedir de novo
+      </button>
+    </div>
+  )
+}
+
+// Prazo do PIX na tela do QR: o cliente precisa VER o tempo, e o código some
+// quando ele acaba. O prazo é o do pedido (pix_expira_em).
+function PrazoPix({ pedido, voltarPara, children }) {
+  const expiraEm = pedido.pix_expira_em
+  const minutos = Math.round((new Date(expiraEm).getTime() - new Date(pedido.created_at).getTime()) / 60000)
+  const calc = () => (expiraEm ? Math.max(0, Math.ceil((new Date(expiraEm).getTime() - Date.now()) / 1000)) : null)
+  const [seg, setSeg] = useState(calc)
+
+  useEffect(() => {
+    setSeg(calc())
+    const t = setInterval(() => setSeg(calc()), 1000)
+    return () => clearInterval(t)
+  }, [expiraEm]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (seg === null) return children
+
+  if (seg === 0) return <PixVencido pedido={pedido} voltarPara={voltarPara} />
+
+  const relogio = `${String(Math.floor(seg / 60)).padStart(2, '0')}:${String(seg % 60).padStart(2, '0')}`
+  const urgente = seg <= 60
+  return (
+    <>
+      <div style={{
+        background: urgente ? '#fee2e2' : '#fef3c7', color: urgente ? '#7f1d1d' : '#78350f',
+        border: `3px solid ${urgente ? '#dc2626' : '#f59e0b'}`, borderRadius: 14,
+        padding: '14px 12px', margin: '0 0 14px', textAlign: 'center',
+      }}>
+        <div style={{ fontSize: 18, fontWeight: 900, lineHeight: 1.3 }}>⏰ Você tem {minutos} minutos para pagar este Pix</div>
+        <div aria-label={`Tempo restante ${relogio}`} style={{ fontSize: 52, fontWeight: 900, lineHeight: 1.1, margin: '6px 0 2px', fontVariantNumeric: 'tabular-nums' }}>
+          {relogio}
+        </div>
+        <div style={{ fontSize: 13.5, fontWeight: 700 }}>Depois disso o pedido é cancelado.</div>
+      </div>
+      {children}
+    </>
+  )
+}
+
 export default function DeliveryPedido() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -1042,6 +1108,13 @@ export default function DeliveryPedido() {
           </section>
         )}
 
+        {/* PIX que venceu sem pagamento: o pedido já está cancelado */}
+        {isCancelado && temPixOnline(pedido) && pedido.pix_status === 'pendente' && (
+          <section className="dpd-card dpd-card--pix">
+            <PixVencido pedido={pedido} voltarPara={caminhoLoja} />
+          </section>
+        )}
+
         {/* Pix pendente */}
         {temPixOnline(pedido) && pedido.pix_status === 'pendente' && !isCancelado && (
           <section className="dpd-card dpd-card--pix">
@@ -1059,6 +1132,7 @@ export default function DeliveryPedido() {
                       .map(x => `R$ ${fmt(x.valor)} no ${nomeForma(x.forma)}`).join(' + ')}.
                   </p>
                 )}
+                <PrazoPix pedido={pedido} voltarPara={caminhoLoja}>
                 <div className="dpd-pix-qr-wrap">
                   <img
                     src={`data:image/png;base64,${pedido.pix_qrcode}`}
@@ -1082,6 +1156,7 @@ export default function DeliveryPedido() {
                   </div>
                 )}
                 <p className="dpd-pix-aviso">Após o pagamento, o pedido será confirmado automaticamente.</p>
+                </PrazoPix>
               </>
             ) : (
               <div className="dpd-pix-qr-placeholder">

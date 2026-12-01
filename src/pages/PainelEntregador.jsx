@@ -1844,7 +1844,7 @@ export default function PainelEntregador() {
                             style={{ fontSize: 13, padding: '3px 8px', borderRadius: 8, cursor: 'pointer', border: '1px solid var(--border, #2a2a3a)', background: 'transparent' }}>✏️</button>
                         )}
                         <strong style={{ color: '#16a34a' }}
-                          title={temValorDigitado(p) ? (p.valor_entregador_origem === 'calculado' ? 'Taxa calculada pelo sistema' : 'Taxa que você editou') :descontoDoPedido(descontos, p) > 0 ? `Taxa ${fmt(p.taxa_entrega)} − ${rotuloDoDesconto(p)} ${fmt(descontoDoPedido(descontos, p))}` : 'Taxa de entrega'}>{fmt(ganho(p))}</strong>
+                          title={temValorDigitado(p) ? (p.valor_entregador_origem === 'calculado' ? 'Taxa calculada pelo sistema' : p.valor_entregador_origem === 'promo' ? 'Taxa cheia (a loja deu desconto no frete)' : 'Taxa que você editou') :descontoDoPedido(descontos, p) > 0 ? `Taxa ${fmt(p.taxa_entrega)} − ${rotuloDoDesconto(p)} ${fmt(descontoDoPedido(descontos, p))}` : 'Taxa de entrega'}>{fmt(ganho(p))}</strong>
                         {p.entregador_pago
                           ? <span style={{ fontSize: 11, fontWeight: 800, color: '#16a34a', background: 'rgba(34,197,94,.14)', padding: '2px 8px', borderRadius: 20 }}>✓ Pago</span>
                           : <span style={{ fontSize: 11, fontWeight: 800, color: '#f59e0b', background: 'rgba(245,158,11,.14)', padding: '2px 8px', borderRadius: 20 }}>A receber</span>}

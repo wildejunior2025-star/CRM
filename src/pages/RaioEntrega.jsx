@@ -73,6 +73,10 @@ export default function RaioEntrega() {
   const [mapaPronto,      setMapaPronto]      = useState(false)
   const [taxaEntrega,     setTaxaEntrega]     = useState(0)
   const [pedidoMinimo,    setPedidoMinimo]    = useState(0)
+  // Desconto no frete acima de um valor (mig 0470). Texto do campo; vazio = desligado.
+  const [freteMin,        setFreteMin]        = useState('')
+  const [freteValor,      setFreteValor]      = useState('')
+  const [freteKm,         setFreteKm]         = useState('')
   const [taxasKm,         setTaxasKm]         = useState([])  // [{km, taxa}]
   const [tempoMin,        setTempoMin]        = useState(30)
   const [tempoMax,        setTempoMax]        = useState(60)
@@ -203,6 +207,7 @@ export default function RaioEntrega() {
       fatorRua: String(o.fatorRua ?? '1').replace(',', '.'),
       taxaEntrega: String(o.taxaEntrega ?? ''),
       pedidoMinimo: String(o.pedidoMinimo ?? ''),
+      freteMin: String(o.freteMin ?? ''), freteValor: String(o.freteValor ?? ''), freteKm: String(o.freteKm ?? ''),
       taxasKm: (o.taxasKm ?? []).map(f => ({ km: Number(f.km) || 0, taxa: Number(f.taxa) || 0, tempo: (f.tempo == null || f.tempo === '') ? null : Number(f.tempo) })),
       tempoMin: String(o.tempoMin ?? ''),
       tempoMax: String(o.tempoMax ?? ''),
@@ -213,7 +218,7 @@ export default function RaioEntrega() {
     })
   }
   function snapshotAtual() {
-    return normSnap({ aceitaDelivery, aceitaRetirada, aceitaEntrega, pelaRua, fatorRua, taxaEntrega, pedidoMinimo, taxasKm, tempoMin, tempoMax, categoria, raio, cep, rua, numero, bairro, cidade, estado })
+    return normSnap({ aceitaDelivery, aceitaRetirada, aceitaEntrega, pelaRua, fatorRua, taxaEntrega, pedidoMinimo, freteMin, freteValor, freteKm, taxasKm, tempoMin, tempoMax, categoria, raio, cep, rua, numero, bairro, cidade, estado })
   }
   function descartarAlteracoes() {
     if (!baselineRef.current) return
@@ -222,6 +227,7 @@ export default function RaioEntrega() {
     setAceitaDelivery(!!b.aceitaDelivery); setAceitaRetirada(b.aceitaRetirada !== false)
     setAceitaEntrega(b.aceitaEntrega !== false); setPelaRua(!!b.pelaRua); setFatorRua(b.fatorRua ?? '1')
     setTaxaEntrega(b.taxaEntrega); setPedidoMinimo(b.pedidoMinimo)
+    setFreteMin(b.freteMin ?? ''); setFreteValor(b.freteValor ?? ''); setFreteKm(b.freteKm ?? '')
     setTaxasKm(Array.isArray(b.taxasKm) ? b.taxasKm : [])
     setTempoMin(b.tempoMin); setTempoMax(b.tempoMax); setCategoria(b.categoria); setRaio(b.raio)
     setCep(b.cep); setRua(b.rua); setNumero(b.numero); setBairro(b.bairro); setCidade(b.cidade); setEstado(b.estado)
@@ -234,7 +240,7 @@ export default function RaioEntrega() {
     if (!profile?.empresa_id) return
     supabase
       .from('empresas')
-      .select('id, aceita_delivery, aceita_retirada, taxa_entrega, pedido_minimo, aceita_entrega, taxas_entrega_km, tempo_entrega_min, tempo_entrega_max, cep, endereco, numero, bairro, cidade, estado, categoria_delivery, raio_entrega_km, latitude, longitude, taxa_pela_rua, fator_rua')
+      .select('id, aceita_delivery, aceita_retirada, taxa_entrega, pedido_minimo, aceita_entrega, taxas_entrega_km, tempo_entrega_min, tempo_entrega_max, cep, endereco, numero, bairro, cidade, estado, categoria_delivery, raio_entrega_km, latitude, longitude, taxa_pela_rua, fator_rua, frete_desconto_min, frete_desconto_valor, frete_desconto_km')
       .eq('id', profile.empresa_id)
       .single()
       .then(({ data }) => {
@@ -247,6 +253,9 @@ export default function RaioEntrega() {
         setFatorRua(String(data.fator_rua ?? 1))
         setTaxaEntrega(data.taxa_entrega ?? 0)
         setPedidoMinimo(data.pedido_minimo ?? 0)
+        setFreteMin(String(data.frete_desconto_min ?? ''))
+        setFreteValor(String(data.frete_desconto_valor ?? ''))
+        setFreteKm(String(data.frete_desconto_km ?? ''))
         setTempoMin(data.tempo_entrega_min ?? 30)
         setTempoMax(data.tempo_entrega_max ?? 60)
         const cepNum = (data.cep ?? '').replace(/\D/g, '')
@@ -286,6 +295,7 @@ export default function RaioEntrega() {
           fatorRua: String(data.fator_rua ?? 1),
           taxaEntrega: data.taxa_entrega ?? 0,
           pedidoMinimo: data.pedido_minimo ?? 0,
+          freteMin: data.frete_desconto_min ?? '', freteValor: data.frete_desconto_valor ?? '', freteKm: data.frete_desconto_km ?? '',
           taxasKm: faixas,
           tempoMin: data.tempo_entrega_min ?? 30,
           tempoMax: data.tempo_entrega_max ?? 60,
@@ -302,6 +312,7 @@ export default function RaioEntrega() {
             setAceitaDelivery(!!d.aceitaDelivery); setAceitaRetirada(d.aceitaRetirada !== false)
             setAceitaEntrega(d.aceitaEntrega !== false); setPelaRua(!!d.pelaRua); setFatorRua(d.fatorRua ?? String(data.fator_rua ?? 1))
             setTaxaEntrega(d.taxaEntrega ?? 0); setPedidoMinimo(d.pedidoMinimo ?? 0)
+            if (d.freteMin !== undefined) { setFreteMin(d.freteMin); setFreteValor(d.freteValor ?? ''); setFreteKm(d.freteKm ?? '') }
             setTaxasKm(Array.isArray(d.taxasKm) ? d.taxasKm : [])
             setTempoMin(d.tempoMin ?? 30); setTempoMax(d.tempoMax ?? 60); setCategoria(d.categoria ?? ''); setRaio(d.raio ?? 10)
             setCep(d.cep ?? cepFmt); setRua(d.rua ?? ''); setNumero(d.numero ?? '')
@@ -328,7 +339,7 @@ export default function RaioEntrega() {
       try { mudou ? localStorage.setItem(draftKey, snap) : localStorage.removeItem(draftKey) } catch { /* ignore */ }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aceitaDelivery, aceitaRetirada, aceitaEntrega, pelaRua, fatorRua, taxaEntrega, pedidoMinimo, taxasKm, tempoMin, tempoMax, categoria, raio, cep, rua, numero, bairro, cidade, estado])
+  }, [aceitaDelivery, aceitaRetirada, aceitaEntrega, pelaRua, fatorRua, taxaEntrega, pedidoMinimo, freteMin, freteValor, freteKm, taxasKm, tempoMin, tempoMax, categoria, raio, cep, rua, numero, bairro, cidade, estado])
 
   // ── Carrega bairros: config salva + sugestões dos pedidos passados ──
   useEffect(() => {
@@ -729,6 +740,9 @@ export default function RaioEntrega() {
       fator_rua:            Math.min(3, Math.max(1, Number(String(fatorRua).replace(',', '.')) || 1)),
       taxa_entrega:         taxaPiso,
       pedido_minimo:        parseFloat(pedidoMinimo) || 0,
+      frete_desconto_min:   parseFloat(freteMin) > 0 ? parseFloat(freteMin) : null,
+      frete_desconto_valor: parseFloat(freteValor) > 0 ? parseFloat(freteValor) : null,
+      frete_desconto_km:    parseFloat(freteKm) > 0 ? parseFloat(freteKm) : null,
       taxas_entrega_km:     faixasOrdenadas,
       tempo_entrega_min:    parseInt(tempoMin) || 30,
       tempo_entrega_max:    parseInt(tempoMax) || 60,
@@ -1152,6 +1166,45 @@ export default function RaioEntrega() {
                     placeholder="0 = sem mínimo"
                   />
                 </div>
+
+                {/* Desconto no frete acima de um valor (mig 0470) */}
+                <div className="form-field">
+                  <label>🛵 Desconto no frete: pedidos a partir de (R$)</label>
+                  <input
+                    type="number" step="0.01" min="0"
+                    value={freteMin}
+                    onChange={e => setFreteMin(e.target.value)}
+                    placeholder="vazio = desligado"
+                  />
+                </div>
+                {parseFloat(freteMin) > 0 && (
+                  <>
+                    <div className="form-field">
+                      <label>Quanto de desconto no frete (R$)</label>
+                      <input
+                        type="number" step="0.01" min="0"
+                        value={freteValor}
+                        onChange={e => setFreteValor(e.target.value)}
+                        placeholder="vazio = frete grátis"
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label>Vale até quantos km</label>
+                      <input
+                        type="number" step="0.5" min="0"
+                        value={freteKm}
+                        onChange={e => setFreteKm(e.target.value)}
+                        placeholder="vazio = qualquer distância"
+                      />
+                    </div>
+                    <p className="re-faixas-hint">
+                      Pedidos a partir de <b>R$ {Number(freteMin).toFixed(2).replace('.', ',')}</b> em produtos
+                      {parseFloat(freteKm) > 0 && <> e a até <b>{String(parseFloat(freteKm)).replace('.', ',')} km</b></>} ganham{' '}
+                      <b>{parseFloat(freteValor) > 0 ? `R$ ${Number(freteValor).toFixed(2).replace('.', ',')} de desconto no frete` : 'frete grátis'}</b>.
+                      Vale no cardápio online. O motoboy continua recebendo pela taxa cheia.
+                    </p>
+                  </>
+                )}
 
                 {/* Tempo de entrega */}
                 <div className="form-field">

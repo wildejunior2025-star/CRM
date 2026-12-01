@@ -2925,7 +2925,7 @@ async function handleFecharPedido(
           body: JSON.stringify({
             number: phone, mediatype: "image",
             media: `data:image/png;base64,${pixData.qr_code_base64}`,
-            caption: `📱 *QR Code PIX — Pedido #${pixData.numero_pedido ?? ""}*\n\n⏳ Você tem *5 minutos* para pagar.`,
+            caption: `📱 *QR Code PIX — Pedido #${pixData.numero_pedido ?? ""}*\n\n⏳ Você tem *7 minutos* para pagar.`,
           }),
         }).catch(e => console.error("[PIX] sendMedia erro:", e))
       }
