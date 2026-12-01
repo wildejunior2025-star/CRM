@@ -10,6 +10,119 @@ const WEBHOOK_URL       = `${SUPABASE_URL}/functions/v1/mercadopago-webhook`
 // deno-lint-ignore no-explicit-any
 type SB = any
 
+const EVOLUTION_API_URL = (Deno.env.get('EVOLUTION_API_URL') ?? '').replace(/\/$/, '')
+const EVOLUTION_API_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
+const CLOUD_TOKEN       = Deno.env.get('WHATSAPP_CLOUD_TOKEN') ?? ''
+const GRAPH_VERSION     = Deno.env.get('WHATSAPP_GRAPH_VERSION') ?? 'v21.0'
+
+// O número recebe WhatsApp? Mesma regra do whatsapp-pedido-notify: 0800 e
+// central de marketplace não são celular, e mandar pra eles só suja a caixa
+// de entrada da loja com conversa que ninguém leu.
+function recebeWhatsapp(phoneRaw: string): boolean {
+  const d = String(phoneRaw ?? '').replace(/\D/g, '')
+  const local = d.startsWith('55') ? d.slice(2) : d
+  if (local.length !== 10 && local.length !== 11) return false
+  if (local.startsWith('0')) return false
+  const ddd = Number(local.slice(0, 2))
+  return ddd >= 11 && ddd <= 99
+}
+
+/**
+ * MANDA O COPIA E COLA NO WHATSAPP DO CLIENTE (01/12/2026, pedido do Wilde).
+ *
+ * O pedido nasce no catálogo online e o site já mostra QR + copia e cola. Só
+ * que quem fecha a aba perde o código, e aí o pedido morre esperando um
+ * pagamento que o cliente não tem mais como fazer. Mandar no zap resolve isso:
+ * o código fica guardado na conversa dele.
+ *
+ * DUAS MENSAGENS, de propósito. No WhatsApp copiar é copiar a mensagem
+ * INTEIRA — código misturado com texto não cola no app do banco. Então o
+ * aviso vai numa, o código vai sozinho na outra.
+ *
+ * SÓ PRA LOJA COM MERCADO PAGO CONECTADO. É o que torna verdade a frase
+ * "assim que pagar, confirma": o MP avisa a gente e o pedido entra sozinho.
+ * Loja que só tem chave PIX fixa não tem quem confirme — prometer isso lá
+ * seria mentira, e o cliente ficaria esperando um pedido que não anda.
+ *
+ * Nada aqui pode derrubar o pedido: o PIX já existe e o site já vai mostrar o
+ * QR. Se o WhatsApp falhar, falhou — fica o log e o cliente paga pela tela.
+ */
+async function mandarPixNoWhatsapp(
+  sb: SB, empresaId: string, telefone: string,
+  numeroPedido: string | number | null, valor: number, copiaCola: string, minutos: number,
+) {
+  try {
+    const { data: emp } = await sb.from('empresas')
+      .select('mp_conectado').eq('id', empresaId).maybeSingle()
+    if (!emp?.mp_conectado) return
+
+    const { data: cfg } = await sb.from('whatsapp_config')
+      .select('instance_name, cloud_phone_number_id, cloud_waba_id')
+      .eq('empresa_id', empresaId).eq('ativo', true).maybeSingle()
+    if (!cfg?.instance_name && !cfg?.cloud_phone_number_id) return
+
+    const d = String(telefone ?? '').replace(/\D/g, '')
+    const phone = d.startsWith('55') ? d : `55${d}`
+    if (!recebeWhatsapp(phone)) return
+
+    const reais = Number(valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+    const aviso = [
+      `💳 *Pagamento do pedido${numeroPedido ? ` #${numeroPedido}` : ''}*`,
+      `Valor: *${reais}*`,
+      '',
+      'Copie o código da próxima mensagem e pague no *Pix Copia e Cola* do seu banco.',
+      `Assim que o pagamento cair, seu pedido é confirmado automaticamente. ⏱️ Você tem ${minutos} minutos.`,
+    ].join('\n')
+
+    // Cloud SÓ com a conta completa (WABA). phone_number_id sozinho é número de
+    // teste da Meta, que só fala com lista de permitidos.
+    const usaCloud = !!(cfg.cloud_phone_number_id && cfg.cloud_waba_id)
+    const enviar = async (texto: string): Promise<string | null> => {
+      if (usaCloud) {
+        const r = await fetch(
+          `https://graph.facebook.com/${GRAPH_VERSION}/${cfg.cloud_phone_number_id}/messages`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${CLOUD_TOKEN}` },
+            body: JSON.stringify({
+              messaging_product: 'whatsapp', to: phone,
+              type: 'text', text: { body: texto, preview_url: false },
+            }),
+          })
+        return r.ok ? null : `cloud ${r.status}: ${(await r.text()).slice(0, 200)}`
+      }
+      const r = await fetch(`${EVOLUTION_API_URL}/message/sendText/${cfg.instance_name}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: EVOLUTION_API_KEY },
+        body: JSON.stringify({ number: phone, text: texto }),
+      })
+      return r.ok ? null : `evolution ${r.status}: ${(await r.text()).slice(0, 200)}`
+    }
+
+    // SEM FILA e SEM espera entre as duas: isto não é disparo, é resposta ao
+    // que o cliente acabou de fazer no site, e o relógio de 7 minutos já está
+    // correndo. Segurar o código pra "parecer humano" seria perder a venda.
+    const phoneHist = phone.length === 13 ? phone.slice(0, 4) + phone.slice(5) : phone
+    const gravar = (texto: string, erro: string | null) =>
+      sb.from('whatsapp_conversas').insert({
+        empresa_id: empresaId, phone: phoneHist, role: 'assistant',
+        content: texto, falhou: !!erro, erro,
+      })
+
+    const erro1 = await enviar(aviso)
+    await gravar(aviso, erro1)
+    if (erro1) { console.error('[pix-zap] aviso nao saiu:', erro1); return }
+
+    // O código sozinho. Só vai se o aviso chegou — código solto, sem explicação
+    // nenhuma antes, parece golpe.
+    const erro2 = await enviar(copiaCola)
+    await gravar(copiaCola, erro2)
+    if (erro2) console.error('[pix-zap] codigo nao saiu:', erro2)
+    else console.log('[pix-zap] copia e cola enviado para', phone)
+  } catch (e) {
+    console.error('[pix-zap] quebrou:', String(e).slice(0, 200))
+  }
+}
+
 // Renova o access_token da loja usando o refresh_token. Retorna o novo token ou null.
 async function refreshSellerToken(sb: SB, empresaId: string, refreshToken: string): Promise<string | null> {
   const r = await fetch('https://api.mercadopago.com/oauth/token', {
@@ -179,7 +292,7 @@ Deno.serve(async (req) => {
     }
     const valorQr = partes ? valorPix! : totalCobrar
 
-    // MP exige mínimo 30 min para PIX — nosso cron cancela internamente aos 10 min (pix_expira_em)
+    // MP exige mínimo 30 min para PIX — nosso cron cancela internamente aos 7 min (pix_expira_em)
     const expiration = new Date(Date.now() + 30 * 60 * 1000).toISOString()
 
     // Token da loja (marketplace) + comissão da plataforma. Fallback: conta central.
@@ -234,6 +347,8 @@ Deno.serve(async (req) => {
 
     // Insere pedido no banco com status aguardando_pagamento
     const supabase = supabaseSrv
+    // Prazo que vale pro cliente: é o que as telas contam e o cron cancela.
+    const pixExpira = new Date(Date.now() + 7 * 60 * 1000).toISOString()
 
     const { data: order, error: dbErr } = await supabase
       .from('pedidos_delivery')
@@ -278,7 +393,7 @@ Deno.serve(async (req) => {
         status:                'aguardando_pagamento',
         mp_payment_id:         String(mp_payment_id),
         mp_payment_status:     'pending',
-        pix_expira_em:         new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+        pix_expira_em:         pixExpira,
         aguardando_desde:      null,
       })
       .select('id, numero_pedido')
@@ -291,8 +406,18 @@ Deno.serve(async (req) => {
       })
     }
 
+    // O copia e cola também vai pro WhatsApp do cliente. Depois do pedido
+    // gravado (sem pedido não há o que pagar) e FORA do caminho da resposta: o
+    // site precisa mostrar o QR na hora, não esperar o WhatsApp.
+    const minutosPix = Math.max(1, Math.round((new Date(pixExpira).getTime() - Date.now()) / 60000))
+    const zap = mandarPixNoWhatsapp(
+      supabase, String(pedido.empresa_id), String(pedido.cliente_telefone ?? ''),
+      order.numero_pedido, valorQr, qr_code, minutosPix,
+    )
+    try { (globalThis as any).EdgeRuntime?.waitUntil?.(zap) } catch { /* sem waitUntil, segue */ }
+
     return new Response(
-      JSON.stringify({ order_id: order.id, numero_pedido: order.numero_pedido, qr_code, qr_code_base64, mp_payment_id, expires_at: expiration }),
+      JSON.stringify({ order_id: order.id, numero_pedido: order.numero_pedido, qr_code, qr_code_base64, mp_payment_id, expires_at: pixExpira }),
       { headers: { ...CORS, 'Content-Type': 'application/json' } }
     )
   } catch (e) {
