@@ -34,6 +34,10 @@ export default function NotasFiscais() {
   const [pedidos, setPedidos] = useState({})
   const [carregando, setCarregando] = useState(true)
   const [ocupado, setOcupado] = useState(null) // id da nota em ação, ou 'zip'
+  // Arquivo pronto esperando o toque em "Salvar / enviar" (celular). No iPhone
+  // (ícone na tela inicial) o <a download> é ignorado, e o menu de compartilhar
+  // só abre com um toque recente, que já passou enquanto o .zip era montado.
+  const [arquivo, setArquivo] = useState(null)
   const [msg, setMsg] = useState(null)
   // Imprimir o cupom na termica quando a nota e emitida a mao (ligado por padrao).
   const [imprimirAoEmitir, setImprimirAoEmitir] = useState(true)
@@ -212,12 +216,34 @@ export default function NotasFiscais() {
         return
       }
       const blob = await r.blob()
-      const a = document.createElement('a')
-      a.href = URL.createObjectURL(blob)
-      a.download = `nfce-${mes}.zip`
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+      entregar(blob, `nfce-${mes}.zip`, 'application/zip')
     } catch (e) { setMsg({ ok: false, txt: String(e) }) } finally { setOcupado(null) }
+  }
+
+  // Celular que compartilha arquivo (iPhone, Android): guarda e mostra o botão.
+  // Computador: baixa direto.
+  function entregar(blob, nome, tipo) {
+    const file = new File([blob], nome, { type: tipo })
+    const celular = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
+    if (celular && navigator.canShare?.({ files: [file] })) {
+      setArquivo(file)
+      return
+    }
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = nome
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+  }
+
+  async function compartilhar() {
+    if (!arquivo) return
+    try {
+      await navigator.share({ files: [arquivo], title: arquivo.name })
+      setArquivo(null)
+    } catch (e) {
+      if (e?.name !== 'AbortError') setMsg({ ok: false, txt: 'Não deu pra abrir o compartilhar: ' + (e?.message || e) })
+    }
   }
 
   async function baixarPlanilha() {
@@ -241,7 +267,8 @@ export default function NotasFiscais() {
     ws['!cols'] = [{ wch: 16 }, { wch: 9 }, { wch: 6 }, { wch: 8 }, { wch: 22 }, { wch: 16 }, { wch: 11 }, { wch: 12 }, { wch: 22 }, { wch: 46 }]
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'NFC-e')
-    XLSX.writeFile(wb, `nfce-${mes}.xlsx`)
+    const dados = XLSX.write(wb, { bookType: 'xlsx', type: 'array' })
+    entregar(new Blob([dados]), `nfce-${mes}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
   }
 
   const cartao = { padding: '12px 14px', border: '1px solid var(--border)', borderRadius: 10, background: 'var(--surface)', minWidth: 120, flex: '1 1 120px' }
@@ -268,6 +295,12 @@ export default function NotasFiscais() {
         <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
           Desmarcado, a nota sai normalmente e o papel não. A nota automática nunca imprime. Para imprimir depois, use o botão Imprimir ao lado da nota.
         </p>
+        {arquivo && (
+          <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 8, fontSize: 13, background: 'var(--success-bg)', color: 'var(--success)', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span>✅ <b>{arquivo.name}</b> pronto.</span>
+            <button className="btn btn-primary btn-sm" onClick={compartilhar}>📤 Salvar / enviar pro contador</button>
+          </div>
+        )}
         {msg && (
           <div style={{ marginTop: 12, padding: '8px 12px', borderRadius: 8, fontSize: 13, background: msg.ok ? 'var(--success-bg)' : 'var(--danger-bg)', color: msg.ok ? 'var(--success)' : 'var(--danger)' }}>
             {msg.txt}
