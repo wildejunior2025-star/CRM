@@ -148,6 +148,7 @@ Deno.serve(async (req) => {
     if (acao === "definir_serie")     return json(await definirSerie(sb, req, body?.empresa_id, body?.serie, body?.proximo_numero))
     if (acao === "registrar_empresa") return json(await registrarEmpresa(sb, body?.empresa_id, body?.senha_certificado, body?.dry_run === true))
     if (acao === "emitir")            return json(await emitir(sb, body?.pedido_id, body?.cpf, body?.comanda_id))
+    if (acao === "emitir_avulsa")     return json(await emitirAvulsa(sb, req, body))
     if (acao === "simular")           return json(await simular(sb, req, body?.empresa_id, body?.itens))
     if (acao === "consultar")         return json(await consultar(sb, body?.nota_id, body?.ref))
     if (acao === "cancelar")          return json(await cancelar(sb, req, body?.nota_id, body?.justificativa))
@@ -406,20 +407,84 @@ async function pedidoDaComanda(sb: any, comandaId: string) {
   }
 }
 
-async function emitir(sb: any, pedidoId: string, cpf?: string, comandaId?: string) {
-  if (!pedidoId && !comandaId) return { ok: false, error: "pedido_id ou comanda_id obrigatório" }
+// NOTA AVULSA (03/12/2026, Auto Mec): quem so emite nota, sem vender pelo sistema.
+// A pessoa digita as pecas no celular; cada uma traz o proprio NCM e se tem ou nao
+// substituicao tributaria. Vira um "pedido" de mentira e segue o caminho normal da
+// emissao — um jeito so de montar nota. `id_venda` vem da tela (um por nota) e
+// segura o toque duplo: a segunda chamada devolve a nota que ja saiu.
+async function emitirAvulsa(sb: any, req: Request, body: any) {
+  const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "")
+  const { data: u } = await sb.auth.getUser(jwt)
+  if (!u?.user) return { ok: false, error: "Sessão expirada. Entre de novo." }
+  const { data: prof } = await sb.from("profiles").select("empresa_id, perfil").eq("id", u.user.id).maybeSingle()
+  const empresaId = prof?.perfil === "super_admin" && body?.empresa_id ? body.empresa_id : prof?.empresa_id
+  if (!empresaId) return { ok: false, error: "Usuário sem empresa" }
 
-  const ped = comandaId
+  const { data: emp } = await sb.from("empresas").select("nota_avulsa").eq("id", empresaId).maybeSingle()
+  if (!emp?.nota_avulsa) return { ok: false, error: "A emissão de nota avulsa não está ligada nesta empresa" }
+  const { data: fis } = await sb.from("empresa_fiscal").select("regime_tributario, icms_aliquota, pis_aliquota, cofins_aliquota").eq("empresa_id", empresaId).maybeSingle()
+  if (fis?.regime_tributario === "normal" && !(Number(fis.icms_aliquota) > 0 && Number(fis.pis_aliquota) > 0 && Number(fis.cofins_aliquota) > 0)) {
+    return { ok: false, error: "Faltam as alíquotas de ICMS, PIS e COFINS na configuração fiscal desta empresa" }
+  }
+
+  const idVenda = String(body?.id_venda ?? "")
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idVenda)) return { ok: false, error: "id_venda inválido" }
+  const { data: anteriores } = await sb.from("nfce_notas").select("*").eq("empresa_id", empresaId)
+    .like("ref", `nfce-avulsa-${idVenda}%`).in("status", ["autorizada", "processando"]).limit(1)
+  if (anteriores?.length) return { ok: anteriores[0].status === "autorizada", ja_emitida: true, status: anteriores[0].status, nota: anteriores[0] }
+
+  const forma = String(body?.forma_pagamento ?? "").toLowerCase()
+  if (!PAGAMENTO_FOCUS[forma] || forma === "outro") return { ok: false, error: "Escolha a forma de pagamento" }
+
+  const brutos: any[] = Array.isArray(body?.itens) ? body.itens : []
+  if (!brutos.length) return { ok: false, error: "Coloque pelo menos uma peça" }
+  if (brutos.length > 60) return { ok: false, error: "Máximo de 60 peças por nota" }
+  const r2 = (v: number) => Math.round(v * 100) / 100
+  const itens: { descricao: string; ncm: string; quantidade: number; valor_unitario: number; st: boolean }[] = []
+  for (const [i, x] of brutos.entries()) {
+    const descricao = String(x?.descricao ?? "").replace(/\s+/g, " ").trim()
+    const ncm = soDigitos(x?.ncm)
+    const quantidade = Number(x?.quantidade)
+    const valor = Number(x?.valor_unitario)
+    const n = `Peça ${i + 1}`
+    if (descricao.length < 2) return { ok: false, error: `${n}: escreva a descrição` }
+    if (ncm.length !== 8) return { ok: false, error: `${n} (${descricao}): o NCM tem que ter 8 números` }
+    if (!(quantidade > 0) || quantidade > 99999) return { ok: false, error: `${n} (${descricao}): quantidade inválida` }
+    if (!(valor > 0) || valor > 999999) return { ok: false, error: `${n} (${descricao}): valor inválido` }
+    itens.push({ descricao: descricao.slice(0, 120), ncm, quantidade, valor_unitario: r2(valor), st: x?.st === true })
+  }
+  const total = r2(itens.reduce((s, x) => s + r2(x.quantidade * x.valor_unitario), 0))
+
+  const ped = {
+    id: idVenda, empresa_id: empresaId, total, subtotal: total,
+    forma_pagamento: forma, pagamentos: null, cliente_nome: null,
+    itens: itens.map((x) => ({
+      nome: x.descricao, quantidade: x.quantidade, preco_unitario: x.valor_unitario,
+      subtotal: r2(x.quantidade * x.valor_unitario),
+      _fiscal: { ncm: x.ncm, st: x.st, ...(x.st ? { cfop: "5405" } : {}) },
+    })),
+  }
+  return emitir(sb, "", body?.cpf, undefined, { ped, userId: u.user.id, itens })
+}
+
+async function emitir(sb: any, pedidoId: string, cpf?: string, comandaId?: string,
+                      avulsa?: { ped: any; userId: string; itens: unknown[] }) {
+  if (!pedidoId && !comandaId && !avulsa) return { ok: false, error: "pedido_id ou comanda_id obrigatório" }
+
+  const ped = avulsa ? avulsa.ped : comandaId
     ? await pedidoDaComanda(sb, comandaId)
     : (await sb.from("pedidos_delivery").select("*").eq("id", pedidoId).maybeSingle()).data
   if (!ped) return { ok: false, error: comandaId ? "comanda não encontrada" : "pedido não encontrado" }
 
   // Já emitida e autorizada? devolve a existente (idempotência). A comanda usa
-  // a mesma coluna: uma venda, uma nota, venha de onde vier.
-  const chave = comandaId ? "comanda_id" : "pedido_id"
-  const { data: jaTem } = await sb.from("nfce_notas")
-    .select("*").eq(chave, comandaId ?? pedidoId).eq("status", "autorizada").maybeSingle()
-  if (jaTem) return { ok: true, ja_emitida: true, nota: jaTem }
+  // a mesma coluna: uma venda, uma nota, venha de onde vier. (A avulsa ja
+  // conferiu pelo id_venda.)
+  if (!avulsa) {
+    const chave = comandaId ? "comanda_id" : "pedido_id"
+    const { data: jaTem } = await sb.from("nfce_notas")
+      .select("*").eq(chave, comandaId ?? pedidoId).eq("status", "autorizada").maybeSingle()
+    if (jaTem) return { ok: true, ja_emitida: true, nota: jaTem }
+  }
 
   const { data: emp } = await sb.from("empresas").select("cnpj, estado").eq("id", ped.empresa_id).maybeSingle()
   const { data: fis } = await sb.from("empresa_fiscal").select("*").eq("empresa_id", ped.empresa_id).maybeSingle()
@@ -475,17 +540,18 @@ async function emitir(sb: any, pedidoId: string, cpf?: string, comandaId?: strin
   // cai no NCM padrão da loja (que seria de produto fabricado): a nota não sai e o pedido
   // fica pendente de classificação. `pendente_classificacao` é lido pelo robô (nfce-auto)
   // pra não tentar de novo nem avisar o dono a cada pedido.
-  if (fis.exigir_ncm_produto) {
+  if (fis.exigir_ncm_produto && !avulsa) {
     const semNcm = itensPed.filter((it) => !ncmPorProduto[String(it.produto_id ?? it.id ?? "")])
     if (semNcm.length) {
       const nomes = [...new Set(semNcm.map((it) => String(it.nome ?? it.descricao ?? "item")))].slice(0, 5).join(", ")
       return { ok: false, pendente_classificacao: true, error: `Sem classificação fiscal (NCM) no cadastro: ${nomes}. A nota fica pendente até o contador classificar esses produtos.` }
     }
   }
-  const fiscalDoItem = (it: any) => fiscalPorProduto[String(it.produto_id ?? it.id ?? "")] ?? {}
+  // Item de nota avulsa traz a classificacao junto (`_fiscal`); o resto vem do cadastro.
+  const fiscalDoItem = (it: any) => it._fiscal ?? fiscalPorProduto[String(it.produto_id ?? it.id ?? "")] ?? {}
 
   const uf = String(emp?.estado ?? "RN").toUpperCase()
-  const ncmDoItem = (it: any) => ncmPorProduto[String(it.produto_id ?? it.id ?? "")] ?? ncm
+  const ncmDoItem = (it: any) => it._fiscal?.ncm ?? ncmPorProduto[String(it.produto_id ?? it.id ?? "")] ?? ncm
   const ibpt: Record<string, Awaited<ReturnType<typeof aliquotaIbpt>>> = {}
   for (const n of new Set(itensPed.map(ncmDoItem))) ibpt[n] = await aliquotaIbpt(sb, n, uf)
   const fontesIbpt = new Set<string>()
@@ -571,7 +637,35 @@ async function emitir(sb: any, pedidoId: string, cpf?: string, comandaId?: strin
     }
   }
 
-  const ref = `nfce-${comandaId ?? pedidoId}`
+  // REGIME NORMAL (Lucro Presumido, 03/12/2026, Auto Mec): o ICMS e destacado na nota
+  // (CST 00, base = valor do item, aliquota da empresa) e o PIS/COFINS vai item a item.
+  // Peca com substituicao tributaria (o ICMS ja foi pago antes) sai CST 60, sem destaque,
+  // e CFOP 5405. As lojas do Simples nao passam por aqui (seguem com o CSOSN).
+  if (fis.regime_tributario === "normal") {
+    const r2 = (v: number) => Math.round(v * 100) / 100
+    const aIcms = Number(fis.icms_aliquota) || 0
+    const aPis = Number(fis.pis_aliquota) || 0
+    const aCof = Number(fis.cofins_aliquota) || 0
+    itensPed.forEach((it, i) => {
+      const item = items[i] as Record<string, unknown>
+      const base = r2((item.valor_bruto as number) + Number(item.valor_outras_despesas ?? 0) - Number(item.valor_desconto ?? 0))
+      const st = it._fiscal ? it._fiscal.st === true : item.cfop === "5405"
+      if (st) {
+        item.icms_situacao_tributaria = "60"
+      } else {
+        Object.assign(item, {
+          icms_situacao_tributaria: "00", icms_modalidade_base_calculo: "3",
+          icms_base_calculo: base, icms_aliquota: aIcms, icms_valor: r2(base * aIcms / 100),
+        })
+      }
+      Object.assign(item, {
+        pis_situacao_tributaria: "01", pis_base_calculo: base, pis_aliquota_porcentual: aPis, pis_valor: r2(base * aPis / 100),
+        cofins_situacao_tributaria: "01", cofins_base_calculo: base, cofins_aliquota_porcentual: aCof, cofins_valor: r2(base * aCof / 100),
+      })
+    })
+  }
+
+  const ref = avulsa ? `nfce-avulsa-${ped.id}` : `nfce-${comandaId ?? pedidoId}`
   const nfce: Record<string, unknown> = {
     cnpj_emitente: cnpj,
     data_emissao: agoraBrasil(),
@@ -607,6 +701,7 @@ async function emitir(sb: any, pedidoId: string, cpf?: string, comandaId?: strin
     comanda_id: comandaId ?? null, status: "processando",
     ambiente, ref, valor_total: Number(total.toFixed(2)),
     destinatario_doc: (cpfLimpo.length === 11 || cpfLimpo.length === 14) ? cpfLimpo : null,
+    ...(avulsa ? { itens_avulsos: avulsa.itens, forma_pagamento: ped.forma_pagamento, emitida_por: avulsa.userId } : {}),
   }).select("id").maybeSingle()
   const notaId = rascunho?.id
 

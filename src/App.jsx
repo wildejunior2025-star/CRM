@@ -238,6 +238,15 @@ const RaioEntrega = lazy(() => import('./pages/RaioEntrega'))
 const HorariosLoja = lazy(() => import('./pages/HorariosLoja'))
 const Encomendas = lazy(() => import('./pages/Encomendas'))
 const NotasFiscais = lazy(() => import('./pages/NotasFiscais'))
+const NotaAvulsa = lazy(() => import('./pages/NotaAvulsa'))
+
+// Quem só emite nota (empresas.nota_avulsa, sem o módulo de delivery) cai direto
+// na tela de emitir nota em vez do Dashboard de vendas, que pra ele é vazio.
+function InicioDoPortal() {
+  const { empresa } = useAuth()
+  if (empresa?.nota_avulsa === true && empresa?.modulos?.delivery === false) return <Navigate to="/nota-avulsa" replace />
+  return <Dashboard />
+}
 const WhatsAppCreditos = lazy(() => import('./pages/WhatsAppCreditos'))
 const MinhaMensalidade = lazy(() => import('./pages/MinhaMensalidade'))
 const SuperAdminMensalidades = lazy(() => import('./pages/SuperAdminMensalidades'))
@@ -388,7 +397,8 @@ export default function App() {
           </Route>
 
           <Route element={<LayoutOrLanding />}>
-            <Route index element={<ProtectedRoute roles={['admin', 'vendedor']}><Dashboard /></ProtectedRoute>} />
+            <Route index element={<ProtectedRoute roles={['admin', 'vendedor']}><InicioDoPortal /></ProtectedRoute>} />
+            <Route path="nota-avulsa" element={<ProtectedRoute roles={['admin', 'vendedor']}><NotaAvulsa /></ProtectedRoute>} />
             {/* Convite de upgrade — sem `modulo`, senão bloquearia a si mesma. */}
             <Route path="upgrade" element={<ProtectedRoute><Upgrade /></ProtectedRoute>} />
             <Route path="clientes" element={<ProtectedRoute modulo="clientes"><Clientes /></ProtectedRoute>} />

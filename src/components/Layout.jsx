@@ -26,6 +26,8 @@ const links = [
   // vier pro Portal, vê estas cinco: Dashboard, Vendas, Clientes, Catálogo e
   // WhatsApp (decisão do dono, 13/10/2026). A RLS delas foi junto na mig 0325:
   // abrir a rota sem abrir o banco é o erro que já deu três vezes aqui.
+  // Nota avulsa (mig 0471): só pra empresa com `nota_avulsa` ligado pelo Super Admin.
+  { to: '/nota-avulsa', label: 'Emitir nota fiscal', roles: ['admin', 'vendedor'], avulsa: true },
   { to: '/', label: 'Dashboard', end: true, roles: ['admin', 'vendedor'] },
   {
     // "Vendas física" saiu: quem vende no balcão usa Mesa/Balcão (Serviço
@@ -213,7 +215,7 @@ export default function Layout() {
   // Módulo BLOQUEADO continua aparecendo (com cadeado) — é o que faz o dono
   // descobrir que existe e querer o upgrade. Só o OCULTO some daqui.
   const porPerfilEModulo = links.filter(
-    (link) => link.group || (link.roles?.includes(profile?.perfil) && moduloVisivel(empresa, link.mod) && (!link.ifood || ifoodAtivo) && (!link.enc || empresa?.encomenda_ativa === true) && cfgVisivel(link))
+    (link) => link.group || (link.roles?.includes(profile?.perfil) && moduloVisivel(empresa, link.mod) && (!link.ifood || ifoodAtivo) && (!link.enc || empresa?.encomenda_ativa === true) && (!link.avulsa || empresa?.nota_avulsa === true) && cfgVisivel(link))
   )
   // Remove cabeçalhos de grupo que ficaram sem nenhum item visível abaixo.
   const visibleLinks = porPerfilEModulo.filter((link, i) => {
