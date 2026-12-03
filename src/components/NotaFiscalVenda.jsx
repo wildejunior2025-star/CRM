@@ -47,7 +47,13 @@ export default function NotaFiscalVenda({ empresaId, venda, compacto = false }) 
     ])
     setPronta(!!(fis.data?.ativo && fis.data?.focus_registrada))
     setNota(nf.data ?? null)
-  }, [empresaId, vendaId, ehComanda])
+    // Cliente com CPF/CNPJ no cadastro: o campo já vem preenchido.
+    if (venda?.cliente_id) {
+      const { data: cli } = await supabase.from('clientes').select('cnpj_cpf').eq('id', venda.cliente_id).maybeSingle()
+      const d = String(cli?.cnpj_cpf ?? '').replace(/\D/g, '')
+      if (d.length === 11 || d.length === 14) setCpf(d)
+    }
+  }, [empresaId, vendaId, ehComanda, venda?.cliente_id])
   useEffect(() => { setMsg(null); setCpf(''); carregar() }, [carregar])
 
   // Loja que não emite nota não vê nada disso — a tela não ganha botão morto.

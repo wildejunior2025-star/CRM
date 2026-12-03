@@ -631,7 +631,7 @@ function ModalNovoCliente({ empresa, initialNome = '', initialTel = '', onFechar
   // cadastro sai exatamente igual ao que saía antes — só não é mais perguntado.
   const [form, setForm] = useState(() => {
     const vazio = {
-      nome: initialNome, telefone: initialTel,
+      nome: initialNome, telefone: initialTel, cnpj_cpf: '',
       cep: '', endereco: '', numero: '', complemento: '', bairro: '', cidade: '', estado: '',
     }
     // O rascunho só volta se for do MESMO cliente. Se o vendedor digitou outro
@@ -706,10 +706,13 @@ function ModalNovoCliente({ empresa, initialNome = '', initialTel = '', onFechar
   async function salvar(e) {
     e.preventDefault()
     if (!form.nome.trim()) { setErro('Informe o nome do cliente.'); return }
+    // CPF/CNPJ (opcional) vai sozinho na nota fiscal das compras deste cliente.
+    const doc = String(form.cnpj_cpf ?? '').replace(/\D/g, '')
+    if (doc && doc.length !== 11 && doc.length !== 14) { setErro('CPF tem 11 números e CNPJ tem 14. Confira ou deixe em branco.'); return }
     setSaving(true); setErro(null)
     const { data, error } = await supabase
       .from('clientes')
-      .insert({ ...form, empresa_id: empresa.id })
+      .insert({ ...form, cnpj_cpf: doc || null, empresa_id: empresa.id })
       .select('id, nome, telefone, endereco, numero, complemento, bairro, cidade')
       .single()
     setSaving(false)
@@ -757,6 +760,12 @@ function ModalNovoCliente({ empresa, initialNome = '', initialTel = '', onFechar
               <label style={lbl}>Telefone</label>
               <input name="telefone" value={form.telefone} onChange={ch} style={inp}
                 inputMode="tel" placeholder="(84) 90000-0000" />
+            </div>
+
+            <div style={{ marginTop: 14 }}>
+              <label style={lbl}>CPF ou CNPJ (para nota fiscal)</label>
+              <input name="cnpj_cpf" value={form.cnpj_cpf ?? ''} onChange={ch} style={inp}
+                inputMode="numeric" placeholder="Só se o cliente quiser na nota" />
             </div>
           </div>
 

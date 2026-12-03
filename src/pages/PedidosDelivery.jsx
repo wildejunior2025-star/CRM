@@ -600,7 +600,13 @@ function NotaFiscalDoPedido({ pedido }) {
     ])
     setPronta(!!(fis.data?.ativo && fis.data?.focus_registrada))
     setNota(nf.data ?? null)
-  }, [empresa?.id, pedido?.id])
+    // Cliente com CPF/CNPJ no cadastro: o campo já vem preenchido.
+    if (pedido.cliente_id) {
+      const { data: cli } = await supabase.from('clientes').select('cnpj_cpf').eq('id', pedido.cliente_id).maybeSingle()
+      const d = String(cli?.cnpj_cpf ?? '').replace(/\D/g, '')
+      if (d.length === 11 || d.length === 14) setCpf(d)
+    }
+  }, [empresa?.id, pedido?.id, pedido?.cliente_id])
   useEffect(() => { setMsg(null); setCpf(''); carregar() }, [carregar])
 
   if (!pronta) return null

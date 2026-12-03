@@ -397,6 +397,7 @@ async function pedidoDaComanda(sb: any, comandaId: string) {
     subtotal: c.subtotal,
     forma_pagamento: c.forma_pagamento,
     pagamentos: null,
+    cliente_id: c.cliente_id ?? null,
     cliente_nome: c.nome_cliente ?? null,
     itens: lista.map((i: any) => ({
       id: i.produto_id ?? i.id,
@@ -687,7 +688,16 @@ async function emitir(sb: any, pedidoId: string, cpf?: string, comandaId?: strin
   // E o nosso caso comum: quase todo pedido tem nome do cliente e NENHUM CPF,
   // porque ninguem pede CPF na nota pra comprar quentinha. Entao, sem CPF, o
   // pedido sai como consumidor nao identificado — que e o certo pra NFC-e.
-  const cpfLimpo = soDigitos(cpf)
+  // CPF/CNPJ DO CADASTRO (03/12/2026, CDBom — igreja que compra no CNPJ): sem documento
+  // digitado na hora, vale o do cliente ligado à venda. Assim a nota automática também
+  // sai no CNPJ de quem tem cadastro, sem ninguém correr pra digitar.
+  let docVenda = cpf
+  if (!soDigitos(docVenda) && ped.cliente_id) {
+    const { data: cli } = await sb.from("clientes").select("cnpj_cpf").eq("id", ped.cliente_id).eq("empresa_id", ped.empresa_id).maybeSingle()
+    const d = soDigitos(cli?.cnpj_cpf)
+    if (d.length === 11 || d.length === 14) docVenda = d
+  }
+  const cpfLimpo = soDigitos(docVenda)
   // 11 digitos = CPF, 14 = CNPJ (empresa que pede a nota no CNPJ dela).
   if (cpfLimpo.length === 11 || cpfLimpo.length === 14) {
     if (cpfLimpo.length === 11) nfce.cpf_destinatario = cpfLimpo
