@@ -207,10 +207,19 @@ export default function AcademiaRecepcao() {
       .order('id'))
     if (!data?.length) return
     const agora = new Map(data.map(a => [a.id, a]))
-    alunosRef.current = alunosRef.current.map(a => {
-      const novo = agora.get(a.id)
-      return novo ? { ...a, vencimento: novo.vencimento, ativo: novo.ativo } : a
-    })
+    // Esta lista vem INTEIRA, então quem não está nela foi apagado no balcão.
+    // Antes a ficha apagada só sumia da catraca na recarga de 10 em 10
+    // minutos, e nesse meio tempo continuava reconhecendo e barrando no nome
+    // que não existe mais — foi o que o dono viu em 03/12/2026, a tela
+    // dizendo "Gian · VENCIDO" de um cadastro que ele já tinha apagado.
+    const antes = alunosRef.current.length
+    alunosRef.current = alunosRef.current
+      .filter(a => agora.has(a.id))
+      .map(a => {
+        const novo = agora.get(a.id)
+        return { ...a, vencimento: novo.vencimento, ativo: novo.ativo }
+      })
+    if (alunosRef.current.length !== antes) setQtdAlunos(alunosRef.current.length)
   }
 
   useEffect(() => {
