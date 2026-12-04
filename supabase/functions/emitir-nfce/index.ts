@@ -662,6 +662,13 @@ async function emitir(sb: any, pedidoId: string, cpf?: string, comandaId?: strin
       Object.assign(item, {
         pis_situacao_tributaria: "01", pis_base_calculo: base, pis_aliquota_porcentual: aPis, pis_valor: r2(base * aPis / 100),
         cofins_situacao_tributaria: "01", cofins_base_calculo: base, cofins_aliquota_porcentual: aCof, cofins_valor: r2(base * aCof / 100),
+        // Reforma Tributária: regime normal já destaca IBS/CBS (2026 = alíquotas
+        // de teste, CBS 0,9% e IBS estadual 0,1%; tributação integral 000/000001).
+        ibs_cbs_situacao_tributaria: "000", ibs_cbs_classificacao_tributaria: "000001",
+        ibs_cbs_base_calculo: base,
+        ibs_uf_aliquota: 0.1, ibs_uf_valor: r2(base * 0.1 / 100),
+        ibs_mun_aliquota: 0, ibs_mun_valor: 0,
+        cbs_aliquota: 0.9, cbs_valor: r2(base * 0.9 / 100),
       })
     })
   }
@@ -706,13 +713,17 @@ async function emitir(sb: any, pedidoId: string, cpf?: string, comandaId?: strin
   }
 
   // grava rascunho antes de enviar (rastro mesmo se cair)
-  const { data: rascunho } = await sb.from("nfce_notas").insert({
-    empresa_id: ped.empresa_id, pedido_id: comandaId ? null : pedidoId,
+  // Nota avulsa não tem pedido: pedido_id "" quebrava o uuid e o registro
+  // sumia calado (a nota saía na SEFAZ sem rastro aqui). Agora vai nulo e,
+  // se a gravação falhar, o motivo aparece no log.
+  const { data: rascunho, error: errRascunho } = await sb.from("nfce_notas").insert({
+    empresa_id: ped.empresa_id, pedido_id: (comandaId || avulsa) ? null : pedidoId,
     comanda_id: comandaId ?? null, status: "processando",
     ambiente, ref, valor_total: Number(total.toFixed(2)),
     destinatario_doc: (cpfLimpo.length === 11 || cpfLimpo.length === 14) ? cpfLimpo : null,
     ...(avulsa ? { itens_avulsos: avulsa.itens, forma_pagamento: ped.forma_pagamento, emitida_por: avulsa.userId } : {}),
   }).select("id").maybeSingle()
+  if (errRascunho) console.error("nfce_notas insert falhou:", errRascunho.message)
   const notaId = rascunho?.id
 
   const enviar = async (refUsada: string) => {
