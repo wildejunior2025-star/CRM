@@ -84,6 +84,17 @@ function HostnameRedirect() {
       return
     }
 
+    // Loja que SÓ emite nota (nota_avulsa sem delivery — Auto Mec, 04/12/2026):
+    // não tem pedido nenhum, então o gestor de pedidos é tela vazia. Em qualquer
+    // domínio, dono e vendedor vão pra tela de emitir nota.
+    if ((perfil === 'admin' || perfil === 'vendedor')
+        && empresa?.nota_avulsa === true && empresa?.modulos?.delivery === false) {
+      if (!pathname.startsWith('/nota-avulsa') && !pathname.startsWith('/mensalidade') && pathname !== '/login') {
+        navigate('/nota-avulsa', { replace: true })
+      }
+      return
+    }
+
     // Vendedor: o lugar dele é o gestor de pedidos (/painel) — menos quando ele
     // ESTÁ NO PORTAL.
     //
