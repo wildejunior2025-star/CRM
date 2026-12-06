@@ -8176,6 +8176,15 @@ export default function PainelPedidos() {
   async function handleImprimirCelular(pedido) {
     try {
       const mod = await import('../utils/imprimirBluetooth')
+      // Aparelho SEM térmica (iPhone da dona, celular do garçom): em vez de abrir a
+      // lista de Bluetooth, pede pro celular que está com a impressora tirar o papel.
+      if (!mod.estaConectada() && !mod.temImpressoraConhecida()) {
+        const { error } = await supabase.from('pedidos_delivery')
+          .update({ reimpressao_pedida_em: new Date().toISOString() }).eq('id', pedido.id)
+        if (error) throw error
+        alert('Pedido enviado pro celular da impressora. O papel sai lá em instantes (o Painel precisa estar aberto nele).')
+        return
+      }
       await mod.imprimirPedidoCelular(pedido, empresa)
     } catch (e) {
       alert('Impressora celular (Bluetooth): ' + (e?.message || e))
@@ -10606,6 +10615,7 @@ export default function PainelPedidos() {
   const precontaFeitaRef = useRef(new Map())
   const segundaViaFeitaRef = useRef(new Map())
   const reimpressaoFeitaRef = useRef(new Map())
+  const reimpressaoPedidoFeitaRef = useRef(new Map())
   const abertoEmRef = useRef(Date.now())
   const precontaFalhouAteRef = useRef(0)
 
@@ -10994,6 +11004,18 @@ export default function PainelPedidos() {
             }
           } else if (payload.eventType === 'UPDATE') {
             const { new: novo } = payload
+            // 2ª via pedida de outro aparelho: só quem tem a térmica Bluetooth imprime.
+            if (novo.reimpressao_pedida_em) {
+              const quando = new Date(novo.reimpressao_pedida_em).getTime()
+              if (Number.isFinite(quando) && quando >= abertoEmRef.current
+                  && reimpressaoPedidoFeitaRef.current.get(novo.id) !== quando) {
+                reimpressaoPedidoFeitaRef.current.set(novo.id, quando)
+                import('../utils/imprimirBluetooth').then(async mod => {
+                  if (!(mod.estaConectada() || await mod.reconectarSilencioso())) return
+                  await mod.imprimirPedidoCelular(novo, empresa)
+                }).catch(() => { /* sem térmica aqui ou falhou: sem alarme */ })
+              }
+            }
             if (STATUS_FINALIZADOS.has(novo.status)) {
               // Pedido finalizado — remove do painel
               setPedidos(prev => prev.filter(p => p.id !== novo.id))
