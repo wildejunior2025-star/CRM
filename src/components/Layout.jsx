@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import TrocarLoja from './TrocarLoja'
 import { NavLink, useLocation, useNavigate, useMatch } from 'react-router-dom'
 import { useTheme } from '../hooks/useTheme'
 import { useAuth } from '../hooks/useAuth'
@@ -360,6 +361,7 @@ export default function Layout() {
               <span className="sidebar-user-email" title={user.email}>
                 {user.email}
               </span>
+              <TrocarLoja style={{ width: '100%', marginBottom: 8 }} />
               <button type="button" className="btn btn-secondary btn-sm sidebar-logout" onClick={logout}>
                 Sair
               </button>

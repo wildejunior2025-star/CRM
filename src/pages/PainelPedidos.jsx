@@ -13,6 +13,7 @@ import ModalTaxaMotoboy from '../components/ModalTaxaMotoboy'
 import { infoRota, textoKm } from '../lib/rotaEntrega'
 import { precoPorQuantidade, faixaAplicada, menorFaixa, mapaFaixasCategoria, comFaixaDaCategoria, somaPorCategoria } from '../lib/precoQuantidade'
 import { aguardandoHora, rotuloAgendado } from '../lib/agendamento'
+import TrocarLoja from '../components/TrocarLoja'
 import { imprimirCupom, autoImprimirAtivo, imprimirHtml, montarContaPresencialHtml, imprimirComandaMesaApp, aparelhoMovel } from '../utils/imprimirCupom'
 import { rotuloComanda, agruparItensComanda } from '../lib/comanda'
 import { acharPorCodigo, combinaCodigo, ouvirBipada } from '../lib/codigoBarras'
@@ -11540,6 +11541,8 @@ export default function PainelPedidos() {
               </svg>
             )}
           </button>
+
+          <TrocarLoja />
 
           {temBackupSuperAdmin && (
             <button type="button" className="pp-back-link" title="Trocar de loja"
