@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../hooks/useAuth'
 import { FORMAS_VALE } from '../lib/constants'
+import { imprimirPapelCaixa, reais, quando } from '../utils/imprimirCaixa'
 import '../components/Page.css'
 import './Caixa.css'
 
@@ -122,6 +123,7 @@ export default function Caixa() {
   // fechar_caixa). Não bateu: anota o que faltou ou pede ao dono pra liberar.
   // O admin vê e fecha tudo como sempre.
   const [caixaCego, setCaixaCego] = useState(false)
+  const [caixaImprime, setCaixaImprime] = useState(false) // papel automático (mig 0475)
   const cego = caixaCego && !isAdmin
   const [naoBateu, setNaoBateu] = useState(null)     // formas que não bateram: ['dinheiro', ...]
   const [liberando, setLiberando] = useState(false)
@@ -422,11 +424,12 @@ export default function Caixa() {
       caixaAtivaQuery,
       isAdmin ? supabase.from('profiles').select('id, nome, email') : Promise.resolve({ data: [] }),
       profile?.empresa_id
-        ? supabase.from('empresas').select('taxa_cartao_pct, taxa_credito_pct, taxa_debito_pct, caixa_abre_com_fechamento, caixa_por_dia, caixa_cego').eq('id', profile.empresa_id).maybeSingle()
+        ? supabase.from('empresas').select('taxa_cartao_pct, taxa_credito_pct, taxa_debito_pct, caixa_abre_com_fechamento, caixa_por_dia, caixa_cego, caixa_imprime').eq('id', profile.empresa_id).maybeSingle()
         : Promise.resolve({ data: null }),
     ])
     setRegraFechamento(!!empresaRes.data?.caixa_abre_com_fechamento)
     setCaixaCego(!!empresaRes.data?.caixa_cego)
+    setCaixaImprime(!!empresaRes.data?.caixa_imprime)
     // RPC (e não select) porque pela RLS o vendedor não enxerga o caixa que
     // outra pessoa fechou — e é justamente esse valor que ele precisa ver.
     const { data: fech } = await supabase.rpc('ultimo_fechamento_caixa')
@@ -686,6 +689,92 @@ export default function Caixa() {
     setShowMovimento(tipo)
   }
 
+  // ── Papel do caixa ──
+  const meuNome = () => profile?.nome || profile?.email || ''
+
+  function imprimirReciboMovimento(m) {
+    const sangria = m.tipo === 'sangria'
+    imprimirPapelCaixa({
+      loja: empresa?.nome,
+      titulo: sangria ? 'RECIBO DE SANGRIA' : 'RECIBO DE SUPRIMENTO',
+      blocos: [
+        { linhas: [['Data', quando(m.created_at)], ['Forma', rotuloForma(m.forma).replace(/^\S+\s/, '')]] },
+        { forte: true, linhas: [['VALOR', reais(m.valor)]] },
+        { titulo: 'Motivo', linhas: [[m.observacao || 'nao informado']] },
+        m.quem ? { linhas: [['Lancado por', m.quem]] } : null,
+      ],
+      assinatura: sangria ? 'Quem recebeu' : 'Quem entregou',
+    })
+  }
+
+  // `c` = o caixa (com o que foi contado), `r` = resumo, `movs` = sangrias/suprimentos.
+  function imprimirRelatorioCaixa(c, r, movs = []) {
+    if (!c || !r) return
+    const n = (v) => Number(v || 0)
+    const valor = (rotulo, v) => (n(v) !== 0 ? [rotulo, reais(v)] : null)
+    const esperado = {
+      Dinheiro: n(c.valor_abertura) + dinheiroDe(r) + n(r.total_suprimentos_dinheiro ?? r.total_suprimentos) - n(r.total_sangrias_dinheiro ?? r.total_sangrias),
+      PIX: n(c.valor_abertura_pix) + pixDe(r) + n(r.total_suprimentos_pix) - n(r.total_sangrias_pix),
+      Cartao: n(c.valor_abertura_cartao) + cartaoLiquidoDe(r) + n(r.total_suprimentos_cartao) - n(r.total_sangrias_cartao),
+    }
+    const contado = { Dinheiro: c.valor_fechamento_informado, PIX: c.valor_fechamento_pix, Cartao: c.valor_fechamento_cartao }
+    const conferencia = Object.keys(contado).filter(k => contado[k] != null).flatMap(k => {
+      // Caixa cego: o vendedor não pode ver o esperado, então só sai o que ele contou.
+      if (cego) return [[`${k} contado`, reais(contado[k])]]
+      const dif = n(contado[k]) - esperado[k]
+      return [
+        [`${k} esperado`, reais(esperado[k])],
+        [`${k} contado`, reais(contado[k])],
+        [Math.abs(dif) < 0.005 ? '  confere' : dif > 0 ? '  SOBRA' : '  FALTA', reais(Math.abs(dif))],
+      ]
+    })
+    const listaMovs = (tipo) => movs.filter(m => m.tipo === tipo).flatMap(m => [
+      [`${quando(m.created_at).slice(-5)} ${rotuloForma(m.forma).replace(/^\S+\s/, '')}`, reais(m.valor)],
+      m.observacao ? [`  ${m.observacao}`] : null,
+    ])
+    imprimirPapelCaixa({
+      loja: empresa?.nome,
+      titulo: 'FECHAMENTO DE CAIXA',
+      blocos: [
+        { linhas: [
+          c.aberto_em ? ['Aberto', quando(c.aberto_em)] : null,
+          ['Fechado', quando(c.fechado_em)],
+          meuNome() ? ['Impresso por', meuNome()] : null,
+        ] },
+        cego ? null : { titulo: 'ABERTURA', linhas: [
+          ['Dinheiro', reais(c.valor_abertura)], valor('PIX', c.valor_abertura_pix), valor('Cartao', c.valor_abertura_cartao),
+        ] },
+        cego ? null : { titulo: 'VENDAS', linhas: [
+          ['Dinheiro', reais(dinheiroDe(r))], ['PIX', reais(pixDe(r))], ['Cartao', reais(cartaoDe(r))],
+          valor('  credito', creditoDe(r)), valor('  debito', debitoDe(r)), valor('Vales', valeDe(r)),
+          valor('Transferencia', r.recebimentos_transferencia), valor('iFood (pago no app)', r.delivery_ifood),
+          valor('Pago online', r.delivery_online), valor('Outros', r.delivery_outros),
+          valor('Cashback', r.recebimentos_cashback), valor('Fiado', r.vendas_fiado),
+          valor('Fiado antigo recebido', r.recebimentos_fiado),
+        ] },
+        cego ? null : { forte: true, linhas: [['TOTAL VENDIDO', reais(faturamentoDe(r))]] },
+        { titulo: 'SANGRIAS', linhas: listaMovs('sangria') },
+        { titulo: 'SUPRIMENTOS', linhas: listaMovs('suprimento') },
+        { titulo: 'CONFERENCIA', linhas: conferencia },
+        c.observacoes ? { titulo: 'Observacoes', linhas: [[c.observacoes]] } : null,
+      ],
+      assinatura: 'Responsavel',
+    })
+  }
+
+  // Chamado logo depois de fechar, com os números que estão na tela.
+  function imprimirFechamentoAgora() {
+    if (!caixaImprime) return
+    imprimirRelatorioCaixa({
+      ...caixaAtual,
+      fechado_em: new Date().toISOString(),
+      valor_fechamento_informado: Number(valorFechamento),
+      valor_fechamento_pix: valorFechamentoPix === '' ? null : Number(valorFechamentoPix),
+      valor_fechamento_cartao: valorFechamentoCartao === '' ? null : Number(valorFechamentoCartao),
+      observacoes: obsFechamento || null,
+    }, resumo, movimentos)
+  }
+
   async function handleMovimento(e) {
     e.preventDefault()
     setFormError(null)
@@ -720,6 +809,9 @@ export default function Caixa() {
       return
     }
 
+    if (caixaImprime && showMovimento === 'sangria') {
+      imprimirReciboMovimento({ tipo: 'sangria', valor, forma: formaMovimento, observacao: obsMovimento, quem: meuNome() })
+    }
     setShowMovimento(null)
     if (porDia) setDiaVersao(v => v + 1); else loadAll()
   }
@@ -836,6 +928,7 @@ O que foi contado nesse dia é apagado e os valores voltam a ser calculados ao v
       }, { onConflict: 'empresa_id,data' })
       setSaving(false)
       if (errDia) { setFormError(errDia.message); return }
+      imprimirFechamentoAgora()
       setShowFechamento(false)
       setDiaVersao(v => v + 1)
       return
@@ -872,6 +965,7 @@ O que foi contado nesse dia é apagado e os valores voltam a ser calculados ao v
       return
     }
 
+    imprimirFechamentoAgora()
     setShowFechamento(false)
     loadAll()
   }
@@ -911,6 +1005,7 @@ O que foi contado nesse dia é apagado e os valores voltam a ser calculados ao v
     setLiberando(false)
     if (errFechar) { setCodigoErro(errFechar.message); return }
 
+    imprimirFechamentoAgora()
     // Nada de valor pro vendedor: ele continua sem saber quanto faltou ou
     // sobrou. A diferença sai na mensagem de fechamento, que vai pro dono.
     setCodigoLib('')
@@ -1457,6 +1552,14 @@ O que foi contado nesse dia é apagado e os valores voltam a ser calculados ao v
                       <td style={{ textAlign: 'right', width: 1, whiteSpace: 'nowrap' }}>
                         <button
                           type="button"
+                          onClick={() => imprimirReciboMovimento(m)}
+                          title="Imprimir recibo"
+                          style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 7, padding: '3px 9px', cursor: 'pointer', marginRight: 6 }}
+                        >
+                          🖨️
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => excluirMovimento(m)}
                           disabled={excluindoMovId === m.id}
                           title="Apagar (só enquanto o caixa está aberto)"
@@ -1789,6 +1892,10 @@ O que foi contado nesse dia é apagado e os valores voltam a ser calculados ao v
                               <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>
                                 Sangrias e suprimentos deste caixa
                               </div>
+                              <button type="button" className="btn btn-secondary" style={{ marginBottom: 10 }}
+                                onClick={() => imprimirRelatorioCaixa(c, r, histMovs[c.id] ?? [])}>
+                                🖨️ Imprimir relatório deste caixa
+                              </button>
                               {(histMovs[c.id] ?? []).length === 0 ? (
                                 <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Nenhum movimento registrado.</div>
                               ) : (
