@@ -32,6 +32,14 @@ export default function MensalidadeGate({ academia = false }) {
   const [avisoFechado, setAvisoFechado] = useState(false)
   const [pagarAberto, setPagarAberto] = useState(false)
 
+  // Fechar o aviso só esconde por 30 minutos: ele volta sozinho, sem precisar
+  // atualizar a tela (pedido do Wilde, 08/12/2026).
+  useEffect(() => {
+    if (!avisoFechado) return
+    const t = setTimeout(() => setAvisoFechado(false), 30 * 60 * 1000)
+    return () => clearTimeout(t)
+  }, [avisoFechado])
+
   const perfil = profile?.perfil
   const admin = perfil === 'admin'
   const participa = !!empresa?.id && (admin || FUNCIONARIOS.includes(perfil) || (academia && perfil === 'professor'))
