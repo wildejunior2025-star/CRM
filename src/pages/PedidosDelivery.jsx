@@ -20,8 +20,26 @@ import { IFOOD_COMISSAO_PCT, IFOOD_TRANSACAO_PCT, lojaEntregou } from '../lib/if
 // existindo e editável no Super ADM, pra quando alguma loja de fato pagar %.
 //
 // iFood é outra conta: o líquido vem do saldo real da API financeira deles.
+// iFood PAGO NA ENTREGA são dois dinheiros: o que a loja já recebeu do cliente e o
+// que o iFood ainda repassa (incentivo dele menos comissão e taxa de serviço).
+// O saldo da API financeira é SÓ o repasse. `previsto` = ainda sem saldo da API.
+function partesIfoodEntrega(pedido, ifoodSaldos = {}) {
+  const iv = pedido.ifood_valores
+  if (pedido.origem !== 'ifood' || !iv || iv.pago_online !== false) return null
+  const naMao = Number(pedido.total || 0)
+  const saldo = ifoodSaldos[pedido.ifood_order_id]
+  if (saldo != null) return { naMao, repasse: Number(saldo), previsto: false }
+  const itens = Number(pedido.subtotal || 0)
+  const te = lojaEntregou(iv, true) ? Number(pedido.taxa_entrega || 0) : 0
+  const doIfood = Number(iv.incentivo_ifood || 0)
+  const taxaServico = Math.max(0, naMao - (itens + te - Number(iv.incentivo_loja || 0) - doIfood))
+  return { naMao, repasse: doIfood - IFOOD_COMISSAO_PCT * itens - taxaServico, previsto: true }
+}
+
 function calcLiquidoPorPedido(pedido, taxaPlataforma, ifoodSaldos = {}) {
   const total = Number(pedido.total || 0)
+  const entrega = partesIfoodEntrega(pedido, ifoodSaldos)
+  if (entrega) return entrega.naMao + entrega.repasse
   if (pedido.origem === 'ifood') {
     // Saldo real da API financeira do iFood (disponível após sincronização do dia anterior)
     const saldoReal = ifoodSaldos[pedido.ifood_order_id]
@@ -37,7 +55,7 @@ function calcLiquidoPorPedido(pedido, taxaPlataforma, ifoodSaldos = {}) {
     const trans  = online ? IFOOD_TRANSACAO_PCT * total : 0
     return online
       ? itens + (daLoja ? te : 0) - il - com - trans
-      : total - com
+      : total - com   // pedido antigo, sem a marca de pago_online
   }
   return total * (1 - (taxaPlataforma ?? 0) / 100)
 }
@@ -859,6 +877,7 @@ function IconeLista() {
 function TabelaPedidos({ pedidos, taxaPlataforma, ifoodSaldos = {}, onRowClick, agruparPorDia = false, totaisPorDia = {}, entregadores = {} }) {
   const totalBruto = pedidos.reduce((acc, p) => acc + Number(p.total || 0), 0)
   const totalLiquido = pedidos.reduce((acc, p) => acc + calcLiquidoPorPedido(p, taxaPlataforma, ifoodSaldos), 0)
+  const naEntrega = pedidos.map(p => partesIfoodEntrega(p, ifoodSaldos)).filter(Boolean)
 
   if (pedidos.length === 0) return null
 
@@ -935,6 +954,17 @@ function TabelaPedidos({ pedidos, taxaPlataforma, ifoodSaldos = {}, onRowClick, 
                   </td>
                   <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600, color: 'var(--success)' }}>
                     {fmt(liquido)}
+                    {(() => {
+                      const e = partesIfoodEntrega(pedido, ifoodSaldos)
+                      return e && (
+                        <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-muted)', lineHeight: 1.45, whiteSpace: 'nowrap' }}>
+                          <div>💵 Na entrega {fmt(e.naMao)}</div>
+                          <div style={{ color: e.repasse < 0 ? 'var(--danger)' : '#ea1d2c' }}>
+                            {e.repasse < 0 ? 'iFood desconta' : 'iFood repassa'} {fmt(Math.abs(e.repasse))}{e.previsto ? ' (previsto)' : ''}
+                          </div>
+                        </div>
+                      )
+                    })()}
                   </td>
                 </tr>
               )
@@ -950,6 +980,12 @@ function TabelaPedidos({ pedidos, taxaPlataforma, ifoodSaldos = {}, onRowClick, 
         <span>Total bruto: <strong>{fmt(totalBruto)}</strong></span>
         <span className="pd-tabela-rodape-sep" />
         <span>Total líquido: <strong style={{ color: 'var(--success)' }}>{fmt(totalLiquido)}</strong></span>
+        {naEntrega.length > 0 && (
+          <>
+            <span className="pd-tabela-rodape-sep" />
+            <span>iFood na entrega: recebido <strong>{fmt(naEntrega.reduce((a, e) => a + e.naMao, 0))}</strong> · repasse <strong>{fmt(naEntrega.reduce((a, e) => a + e.repasse, 0))}</strong></span>
+          </>
+        )}
       </div>
     </div>
   )

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { portalNoGestor } from '../lib/portalNoGestor'
+import { supabase } from '../lib/supabaseClient'
 import TrocarLoja from './TrocarLoja'
 import { NavLink, useLocation, useNavigate, useMatch } from 'react-router-dom'
 import { useTheme } from '../hooks/useTheme'
@@ -168,6 +170,17 @@ export default function Layout() {
   )
   const location = useLocation()
   const navigate = useNavigate()
+
+  // Saiu do gestor pro Portal: a pessoa continua na loja. Sem este sinal o
+  // cardápio mostrava "fechada" em 2 minutos (o sinal só saía do /painel).
+  useEffect(() => {
+    if (!empresa?.id || !portalNoGestor()) return
+    const sinal = () => { supabase.from('empresas').update({ last_heartbeat_at: new Date().toISOString() }).eq('id', empresa.id).then(() => {}) }
+    sinal()
+    const t = setInterval(sinal, 60_000)
+    return () => clearInterval(t)
+  }, [empresa?.id])
+
   const cfgLoja = useConfigurarLoja({ ativo: profile?.perfil === 'admin' })
   const cfgPendente = !!cfgLoja.status && !cfgLoja.concluido
   const cfgFaltam = cfgLoja.pendentesObrigatorias.length

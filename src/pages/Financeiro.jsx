@@ -545,6 +545,9 @@ export default function Financeiro() {
                     )}
                     <Linha label="− Comissão + taxa" valor={`− ${fmtBRL(atual.liq.comissaoOnline)}`} cor="var(--danger)" />
                     <Linha label="− Promoções (seus cupons)" valor={`− ${fmtBRL(atual.liq.promocoesOnline)}`} cor="var(--danger)" />
+                    {Math.abs(atual.liq.acertoEntrega) >= 0.01 && (
+                      <Linha label="Pagos na entrega (incentivo iFood − taxas)" valor={`${atual.liq.acertoEntrega < 0 ? '− ' : '+ '}${fmtBRL(Math.abs(atual.liq.acertoEntrega))}`} cor={atual.liq.acertoEntrega < 0 ? 'var(--danger)' : undefined} />
+                    )}
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '11px 0 14px' }}>
                       <div>
                         <div style={{ fontSize: 13.5, color: 'var(--danger)' }}>− 📢 Anúncios <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>(você informa — o iFood cobra à parte)</span></div>
@@ -718,6 +721,9 @@ function QuebraRepasse({ s, rep, anuncio = 0, aReceber, semTotal, antecipacao = 
       <Linha label="− Comissão + taxa" valor={`− ${fmtBRL(comissoes)}`} cor="var(--danger)" />
       <Linha label="− Promoções (seus cupons)" valor={`− ${fmtBRL(promocoes)}`} cor="var(--danger)" />
       <Linha label="− 📢 Anúncios" valor={`− ${fmtBRL(anuncios)}`} cor="var(--danger)" />
+      {!exato && Math.abs(s.liq.acertoEntrega) >= 0.01 && (
+        <Linha label="Pagos na entrega (incentivo iFood − taxas)" valor={`${s.liq.acertoEntrega < 0 ? '− ' : '+ '}${fmtBRL(Math.abs(s.liq.acertoEntrega))}`} cor={s.liq.acertoEntrega < 0 ? 'var(--danger)' : undefined} />
+      )}
       {exato && recebidoDireto > 0 && (
         <Linha label="− Já recebido na entrega" valor={`− ${fmtBRL(recebidoDireto)}`} cor="var(--danger)" />
       )}

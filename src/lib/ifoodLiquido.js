@@ -34,7 +34,8 @@ export function calcIfoodLiquido(pedidos = [], rates = {}) {
   let vendas = 0            // o que os clientes pagaram (bruto)
   let comissao = 0          // comissão sobre os itens (todos os pedidos)
   let transacao = 0         // taxa de transação (só online)
-  let repasse = 0           // líquido que cai na conta do iFood (só pedidos online)
+  let repasse = 0           // líquido que cai na conta do iFood (online + acerto dos pagos na entrega)
+  let acertoEntrega = 0     // dos pagos na entrega: incentivo do iFood − comissão − taxa de serviço
   let recebidoEntrega = 0   // BRUTO recebido na mão (pago na entrega) — pra bater o caixa
   let comissaoEntrega = 0   // comissão desses pedidos, que o iFood cobra depois
   // Quebra do repasse (só online, que é o que o iFood deposita) pra mostrar igual ao portal
@@ -73,6 +74,12 @@ export function calcIfoodLiquido(pedidos = [], rates = {}) {
     } else {
       recebidoEntrega += pago
       comissaoEntrega += com
+      // O cliente pagou menos porque o iFood deu desconto: essa parte o iFood repassa.
+      // A taxa de serviço cobrada do cliente fica com o iFood.
+      const doIfood = Number(iv.incentivo_ifood || 0)
+      const servico = iv.pago_online === false ? Math.max(0, pago - (itens + te - il - doIfood)) : 0
+      acertoEntrega += doIfood - com - servico
+      repasse += doIfood - com - servico
       const f = p.forma_pagamento || 'outro'
       const b = entregaForma[f] || (entregaForma[f] = { qtd: 0, total: 0 })
       b.qtd += 1; b.total += pago
@@ -80,11 +87,11 @@ export function calcIfoodLiquido(pedidos = [], rates = {}) {
   }
 
   const taxasTotal = comissao + transacao
-  // Você recebe = o que cai na conta + o que entrou na mão − a comissão que ainda será cobrada da entrega
-  const voceRecebe = repasse + recebidoEntrega - comissaoEntrega
+  // Você recebe = o que cai na conta + o que entrou na mão
+  const voceRecebe = repasse + recebidoEntrega
   const pctTaxa = vendas > 0 ? Math.round((taxasTotal / vendas) * 100) : 0
 
-  return { vendas, repasse, recebidoEntrega, comissaoEntrega, comissao, transacao, taxasTotal, voceRecebe, pctTaxa, entregaForma,
+  return { vendas, repasse, recebidoEntrega, comissaoEntrega, acertoEntrega, comissao, transacao, taxasTotal, voceRecebe, pctTaxa, entregaForma,
     vendasOnline, promocoesOnline, comissaoOnline, freteIfood, temEntregaIfood }
 }
 
