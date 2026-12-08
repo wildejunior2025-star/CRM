@@ -1918,6 +1918,10 @@ O que foi contado nesse dia é apagado e os valores voltam a ser calculados ao v
                                             por {nomeUsuario(m.created_by)}
                                           </span>
                                         )}
+                                        <button type="button" className="btn btn-secondary" style={{ marginLeft: 'auto', padding: '3px 10px', fontSize: 12.5 }}
+                                          onClick={() => imprimirReciboMovimento({ ...m, quem: isAdmin ? nomeUsuario(m.created_by) : '' })}>
+                                          🖨️ Recibo
+                                        </button>
                                       </div>
                                       <div style={{ fontSize: 13.5, marginTop: 4 }}>
                                         <span style={{ color: 'var(--text-muted)' }}>Motivo: </span>
