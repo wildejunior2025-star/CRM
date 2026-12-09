@@ -163,6 +163,16 @@ export default function FichaTecnica({ modo = 'fichas' }) {
   const [fichaEdit, setFichaEdit] = useState(null)
   const [salvando, setSalvando] = useState(false)
 
+  // "Ingrediente em várias fichas": põe o mesmo ingrediente (ex.: 90 g de camarão)
+  // em vários pratos de uma vez, e cria a ficha dos produtos que ainda não têm.
+  const [showLote, setShowLote] = useState(false)
+  const [loteIng, setLoteIng] = useState('')
+  const [loteQtd, setLoteQtd] = useState('')
+  const [loteUnid, setLoteUnid] = useState('g')
+  const [loteBusca, setLoteBusca] = useState('')
+  const [loteSel, setLoteSel] = useState({})   // 'fi:<id>' ou 'pr:<id>' -> true
+  const [salvandoLote, setSalvandoLote] = useState(false)
+
   const carregar = useCallback(async () => {
     if (!empresaId) return
     setLoading(true)
@@ -746,6 +756,113 @@ export default function FichaTecnica({ modo = 'fichas' }) {
     }, itens, preco, custoDeFicha)
   }, [fichaForm, produtos, complementos, custoDeFicha])
 
+  // ── Ingrediente em várias fichas ──
+  function abrirLote() {
+    setLoteIng(''); setLoteQtd(''); setLoteUnid('g'); setLoteBusca(''); setLoteSel({}); setShowLote(true)
+  }
+  // Insumo comprado OU receita pronta. Aqui não depende de ficha aberta no editor.
+  const opcoesLote = useMemo(() => {
+    const arr = materias.filter(m => m.ativo).map(m => ({
+      key: 'mp:' + m.id, label: m.nome, sub: `${brl(m.custo)} / ${m.unidade}`, tag: 'Insumo',
+    }))
+    for (const f of fichas) {
+      const porUnid = custoDeFicha(f.id) * (FATOR[f.unid_rendimento] || 1)
+      arr.push({ key: 'fi:' + f.id, label: f.nome, tag: 'Receita',
+        sub: Number(f.rendimento) > 0 ? `${brl(porUnid)} / ${f.unid_rendimento}` : 'falta o rendimento' })
+    }
+    return arr
+  }, [materias, fichas, custoDeFicha])
+  function escolherIngLote(key) {
+    setLoteIng(key)
+    if (key.startsWith('mp:')) {
+      const mp = materias.find(m => m.id === key.slice(3))
+      if (mp) setLoteUnid(mp.unidade === 'kg' || mp.unidade === 'g' ? 'g' : mp.unidade === 'L' || mp.unidade === 'ml' ? 'ml' : 'un')
+    } else if (key.startsWith('fi:')) {
+      const f = fichas.find(x => x.id === key.slice(3))
+      if (f) setLoteUnid(f.unid_rendimento)
+    }
+  }
+  // Quem entra na lista: fichas que já existem + produtos do catálogo ainda SEM ficha.
+  const candidatosLote = useMemo(() => {
+    const ingFichaId = loteIng.startsWith('fi:') ? loteIng.slice(3) : null
+    const ingId = loteIng.startsWith('mp:') ? loteIng.slice(3) : null
+    const jaTem = (fid) => (itensPorFicha[fid] || []).some(it =>
+      ingFichaId ? it.ficha_ref_id === ingFichaId : ingId ? it.materia_prima_id === ingId : false)
+    const arr = fichas.map(f => ({
+      key: 'fi:' + f.id, nome: f.nome, tipo: 'ficha', jaTem: jaTem(f.id),
+      // receita não entra nela mesma nem numa receita que já a contém (custo rodaria em círculo)
+      bloqueada: !!ingFichaId && fichaUsa(ingFichaId, f.id, itensPorFicha),
+    }))
+    const comFicha = new Set(fichas.map(f => f.produto_id).filter(Boolean))
+    for (const pr of produtos) if (!comFicha.has(pr.id)) arr.push({ key: 'pr:' + pr.id, nome: pr.nome, tipo: 'novo' })
+    return arr
+  }, [fichas, produtos, itensPorFicha, loteIng])
+  const candidatosVisiveis = useMemo(() => {
+    const q = normTxt(loteBusca)
+    return candidatosLote.filter(c => !q || normTxt(c.nome).includes(q))
+  }, [candidatosLote, loteBusca])
+  const qtdLote = numOuNulo(loteQtd)
+  const marcadosLote = candidatosLote.filter(c => loteSel[c.key] && !c.bloqueada)
+
+  async function aplicarLote() {
+    if (!loteIng) { alert('Escolha o ingrediente.'); return }
+    if (!qtdLote) { alert('Digite a quantidade (ex.: 90).'); return }
+    if (!marcadosLote.length) { alert('Marque pelo menos um prato.'); return }
+    const nFichas = marcadosLote.filter(c => c.tipo === 'ficha')
+    const nNovas = marcadosLote.filter(c => c.tipo === 'novo')
+    const nome = opcoesLote.find(o => o.key === loteIng)?.label || ''
+    const msg = `Colocar ${txtNum(qtdLote, 3)} ${loteUnid} de ${nome}:\n`
+      + `• em ${nFichas.length} ficha(s) que já existem` + (nFichas.some(c => c.jaTem) ? ' (onde já tem, a quantidade é trocada)' : '') + '\n'
+      + `• criando ${nNovas.length} ficha(s) nova(s) para produtos que ainda não tinham\n\nConfirma?`
+    if (!confirm(msg)) return
+    const ehReceita = loteIng.startsWith('fi:')
+    const refId = loteIng.slice(3)
+    const mp = ehReceita ? null : materias.find(m => m.id === refId)
+    const custoDe = () => ehReceita ? custoDeFicha(refId) : custoBase(mp)
+    const base = (fichaId) => ({
+      empresa_id: empresaId, ficha_id: fichaId,
+      materia_prima_id: ehReceita ? null : refId, ficha_ref_id: ehReceita ? refId : null,
+      nome, quantidade: qtdLote, unidade: loteUnid, custo_unit: custoDe(),
+    })
+    setSalvandoLote(true)
+    try {
+      // 1) fichas que já existem: troca a quantidade onde o ingrediente já está, senão acrescenta
+      const novasLinhas = []
+      for (const c of nFichas) {
+        const fid = c.key.slice(3)
+        const atual = (itensPorFicha[fid] || []).find(it => ehReceita ? it.ficha_ref_id === refId : it.materia_prima_id === refId)
+        if (atual) {
+          const { error } = await supabase.from('ficha_itens')
+            .update({ quantidade: qtdLote, unidade: loteUnid, custo_unit: custoDe() }).eq('id', atual.id)
+          if (error) throw error
+        } else novasLinhas.push(base(fid))
+      }
+      // 2) produtos sem ficha: cria a ficha (1 prato = 1 porção) e já põe o ingrediente
+      if (nNovas.length) {
+        const { data: criadas, error } = await supabase.from('fichas_tecnicas').insert(nNovas.map(c => {
+          const pr = produtos.find(x => x.id === c.key.slice(3))
+          return { empresa_id: empresaId, nome: pr?.nome || c.nome, produto_id: pr?.id || null,
+            rendimento: 1, unid_rendimento: 'un', peso_porcao: 1, unid_porcao: 'un', baixa_estoque: false }
+        })).select('id')
+        if (error) throw error
+        for (const f of criadas || []) novasLinhas.push(base(f.id))
+      }
+      if (novasLinhas.length) {
+        const { error } = await supabase.from('ficha_itens').insert(novasLinhas)
+        if (error) throw error
+      }
+      setShowLote(false)
+      await carregar()
+      alert(`Pronto! ${nome} (${txtNum(qtdLote, 3)} ${loteUnid}) entrou em ${marcadosLote.length} prato(s).`
+        + (nNovas.length ? `\n\nAs ${nNovas.length} ficha(s) novas só têm esse ingrediente por enquanto: abra cada uma pra completar o resto.` : ''))
+    } catch (err) {
+      alert('Não consegui terminar: ' + (err.message || err) + '\n\nConfira as fichas antes de repetir.')
+      carregar()
+    } finally {
+      setSalvandoLote(false)
+    }
+  }
+
   if (!empresaId) {
     return <div className="card">Selecione uma loja pra usar a Ficha Técnica.</div>
   }
@@ -759,6 +876,7 @@ export default function FichaTecnica({ modo = 'fichas' }) {
             {/* A matéria-prima é cadastrada no Estoque; aqui ela só aparece pra montar a receita. */}
             <button className="btn btn-secondary" onClick={() => navigate('/estoque?aba=agora&item=mp')} title="Cadastro, custo e saldo dos insumos ficam no Estoque">🥩 Matérias-primas</button>
             <button className="btn btn-secondary" onClick={() => navigate('/estoque?aba=agora&item=mp&nova=1')}>+ Cadastrar matéria-prima</button>
+            <button className="btn btn-secondary" onClick={abrirLote} title="Põe o mesmo ingrediente (ex.: 90 g de camarão) em vários pratos de uma vez">➕ Ingrediente em várias fichas</button>
             <button className="btn btn-primary" onClick={abrirNovaFicha}>+ Nova ficha</button>
           </div>
         </div>
@@ -1298,6 +1416,71 @@ export default function FichaTecnica({ modo = 'fichas' }) {
               <button type="button" className="btn btn-secondary" onClick={() => setShowBaixa(false)}>Cancelar</button>
               <button type="button" className="btn btn-primary" onClick={confirmarBaixa} disabled={salvandoBaixa || baixaCart.length === 0}>
                 {salvandoBaixa ? 'Salvando…' : `${cartTipo === 'entrada' ? 'Dar entrada' : 'Dar baixa'} (${baixaCart.length})`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─────────────── MODAL: INGREDIENTE EM VÁRIAS FICHAS ─────────────── */}
+      {showLote && (
+        <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !salvandoLote) setShowLote(false) }}>
+          <div className="modal modal-lg">
+            <h2>Ingrediente em várias fichas</h2>
+            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 12 }}>
+              Escolha o ingrediente e a quantidade que vai em <strong>1 prato</strong>, marque os pratos e aplique.
+              Onde o prato ainda não tem ficha, ela é criada na hora.
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 90px 80px', gap: 8, alignItems: 'end' }}>
+              <div className="form-field">
+                <label>Ingrediente</label>
+                <BuscaSelect opcoes={opcoesLote} value={loteIng} onChange={escolherIngLote}
+                  placeholder="Digite o nome (ex.: camarao)…" vazioLabel="— escolher —"
+                  semResultado="Não achei esse insumo nem receita." />
+              </div>
+              <div className="form-field">
+                <label>Quantidade</label>
+                <input inputMode="decimal" placeholder="Ex.: 90" value={loteQtd} onChange={e => setLoteQtd(e.target.value)} />
+              </div>
+              <div className="form-field">
+                <label>Unidade</label>
+                <select value={loteUnid} onChange={e => setLoteUnid(e.target.value)}>
+                  {UNIDADES.map(u => <option key={u} value={u}>{u}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <div style={{ margin: '16px 0 6px', fontWeight: 700 }}>Em quais pratos?</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+              <input placeholder="Procurar prato (ex.: executivo)" value={loteBusca} onChange={e => setLoteBusca(e.target.value)}
+                style={{ flex: '1 1 200px', padding: '9px 10px', border: '1px solid var(--border)', borderRadius: 6, background: 'var(--bg)', color: 'var(--text)' }} />
+              <button type="button" className="btn btn-secondary btn-sm"
+                onClick={() => setLoteSel(s => { const n = { ...s }; for (const c of candidatosVisiveis) if (!c.bloqueada) n[c.key] = true; return n })}>
+                Marcar os que aparecem
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setLoteSel({})}>Limpar</button>
+            </div>
+            <div style={{ maxHeight: 300, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
+              {candidatosVisiveis.length === 0 && (
+                <div style={{ padding: 12, fontSize: 13, color: 'var(--text-muted)' }}>Nenhum prato com esse nome.</div>
+              )}
+              {candidatosVisiveis.slice(0, 300).map(c => (
+                <label key={c.key} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderBottom: '1px solid var(--border)', cursor: c.bloqueada ? 'not-allowed' : 'pointer', opacity: c.bloqueada ? .45 : 1, textTransform: 'none', letterSpacing: 0, fontWeight: 400 }}>
+                  <input type="checkbox" disabled={c.bloqueada} checked={!!loteSel[c.key] && !c.bloqueada}
+                    onChange={e => setLoteSel(s => ({ ...s, [c.key]: e.target.checked }))} />
+                  <span style={{ flex: 1, fontWeight: 600 }}>{c.nome}</span>
+                  {c.tipo === 'novo' && <span className="badge badge-neutral">sem ficha — será criada</span>}
+                  {c.tipo === 'ficha' && c.jaTem && <span className="badge badge-warning">já leva — troca a quantidade</span>}
+                  {c.bloqueada && <span className="badge badge-neutral">não pode (custo em círculo)</span>}
+                </label>
+              ))}
+            </div>
+
+            <div className="modal-actions">
+              <button type="button" className="btn btn-secondary" onClick={() => setShowLote(false)} disabled={salvandoLote}>Cancelar</button>
+              <button type="button" className="btn btn-primary" onClick={aplicarLote} disabled={salvandoLote || !loteIng || !qtdLote || marcadosLote.length === 0}>
+                {salvandoLote ? 'Aplicando…' : `Aplicar em ${marcadosLote.length} prato(s)`}
               </button>
             </div>
           </div>
