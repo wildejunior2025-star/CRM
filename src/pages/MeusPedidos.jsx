@@ -34,7 +34,7 @@ export default function MeusPedidos() {
 
       const { data } = await supabase
         .from('pedidos_delivery')
-        .select('id, numero_pedido, status, total, created_at, cliente_nome')
+        .select('id, numero_pedido, status, total, created_at, cliente_nome, pix_status, forma_pagamento')
         .in('id', salvos.map(s => s.id))
 
       const porId = Object.fromEntries((data ?? []).map(p => [p.id, p]))
@@ -112,6 +112,11 @@ export default function MeusPedidos() {
                     {st.label}
                   </span>
                 </div>
+                {p.status === 'cancelado' && p.pix_status === 'pendente' && (
+                  <div style={{ marginTop: 8, fontSize: 12.5, fontWeight: 700, color: '#fca5a5' }}>
+                    O Pix venceu sem pagar. Toque aqui e use “Pedir de novo” pra refazer o mesmo pedido.
+                  </div>
+                )}
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, color: '#94a3b8', fontSize: 13 }}>
                   <span>{new Date(p.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
                   <strong style={{ color: '#fff' }}>R$ {fmt(p.total)}</strong>

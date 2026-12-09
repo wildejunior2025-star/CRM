@@ -1,3 +1,4 @@
+import { prepararPedirDeNovo } from '../lib/refazerPedido'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
@@ -534,18 +535,12 @@ function AlterarMeuPedido({ pedido, loja }) {
   )
 }
 
-// PIX vencido: o código foi cancelado (pix-expirar). A sacola que o checkout
-// guardou volta, e o cliente só finaliza de novo pra ganhar outro código.
+// PIX vencido: o código foi cancelado (pix-expirar). A sacola volta (a que o
+// checkout guardou no aparelho ou, se sumiu, a dos itens do pedido) e o cliente
+// só finaliza de novo pra ganhar outro código.
 function PixVencido({ pedido, voltarPara }) {
   function refazer() {
-    try {
-      const g = JSON.parse(localStorage.getItem(`sacola_pix_${pedido.id}`) || 'null')
-      if (g?.sacola) {
-        localStorage.setItem(`sacola_${pedido.empresa_id}`, g.sacola)
-        if (g.rascunho) localStorage.setItem('fwc_checkout_draft', g.rascunho)
-        sessionStorage.setItem('dloja-abrir-sacola', '1')
-      }
-    } catch { /* sem armazenamento: só volta pra loja */ }
+    prepararPedirDeNovo(pedido)
     window.location.assign(voltarPara)
   }
   return (
@@ -556,7 +551,7 @@ function PixVencido({ pedido, voltarPara }) {
         Faça o pedido de novo para gerar um novo copia e cola.
       </p>
       <button type="button" onClick={refazer} style={{ display: 'block', width: '100%', background: '#dc2626', color: '#fff', fontWeight: 800, fontSize: 16, border: 'none', borderRadius: 10, padding: '14px 0', cursor: 'pointer' }}>
-        Pedir de novo
+        🔁 Pedir de novo (os mesmos itens)
       </button>
     </div>
   )
