@@ -58,6 +58,12 @@ const SITUACAO_MS = 20 * 1000
 // corrigir nao adianta se a tela nao troca de versao sozinha. De 5 em 5
 // minutos, com a tela parada, ela procura versao nova e entra nela.
 const VERSAO_MS = 5 * 60 * 1000
+// Esta tela estava rodando neste aparelho? Guardado porque a atualização
+// automática RECARREGA a página, e sem isso a recepção voltava na tela de
+// abertura — botão roxo "Começar", câmera desligada, catraca morta até
+// alguem perceber e tocar na tela. Foi o que a academia descreveu em
+// 09/12/2026 ("a imagem fica roxo e nao reconhece ninguem").
+const LIGADA = 'fwc_ac_recepcao_ligada'
 
 // Prova de vida (pedir pra virar o rosto antes de liberar) FOI TIRADA em
 // 08/10, a pedido do dono: lá ninguém vai tentar entrar mostrando a foto de
@@ -68,7 +74,11 @@ export default function AcademiaRecepcao() {
   const { empresa } = useAuth()
   const videoRef = useRef(null)
   const alunosRef = useRef([])
-  const [iniciado, setIniciado] = useState(false)
+  const [iniciado, setIniciado] = useState(() => {
+    try { return localStorage.getItem(LIGADA) === '1' } catch { return false }
+  })
+  // Som mudo porque a página voltou sozinha, sem toque nenhum (ver LIGADA).
+  const [semSom, setSemSom] = useState(false)
   const [estado, setEstado] = useState({ fase: 'parado', msg: '' })
   const [cartao, setCartao] = useState(null) // { aluno, situacao } | { desconhecido: true }
   const [ultimas, setUltimas] = useState([])
@@ -509,8 +519,23 @@ export default function AcademiaRecepcao() {
   function comecar() {
     destravarSom()
     entrarTelaCheia()
+    try { localStorage.setItem(LIGADA, '1') } catch { /* ignora */ }
     setIniciado(true)
   }
+
+  // O navegador só deixa tocar som depois de um toque na tela. No começo
+  // normal quem destrava é o botão Começar; quando a tela volta sozinha de
+  // uma atualização não houve toque nenhum — aí a catraca volta funcionando
+  // mas o bipe fica mudo. O botão do lado conta isso e resolve num toque.
+  useEffect(() => {
+    if (!iniciado) return
+    destravarSom()
+    const conferir = () => setSemSom(!somLigado())
+    conferir()
+    const aoTocar = () => { destravarSom(); setTimeout(conferir, 200) }
+    document.addEventListener('pointerdown', aoTocar)
+    return () => document.removeEventListener('pointerdown', aoTocar)
+  }, [iniciado])
 
   if (!iniciado) {
     return (
@@ -533,7 +558,8 @@ export default function AcademiaRecepcao() {
       {/* Saída SEMPRE à vista. Antes o "← Alunos" ficava no fim da barra
           lateral e, no celular, fora da tela: pra sair da Recepção a pessoa
           tinha que adivinhar que precisava rolar a tela pra baixo. */}
-      <Link to="/" className="ac-rec-sair" title="Voltar para os alunos">← Alunos</Link>
+      <Link to="/" className="ac-rec-sair" title="Voltar para os alunos"
+        onClick={() => { try { localStorage.removeItem(LIGADA) } catch { /* ignora */ } }}>← Alunos</Link>
       {/* Liberar na mão sem sair da recepção: visitante, aluno que o dono
           deixou entrar, rosto que não pegou. Antes era preciso voltar pros
           Alunos só pra apertar o botão lá de cima — com fila no balcão. */}
@@ -558,6 +584,13 @@ export default function AcademiaRecepcao() {
           <strong>Últimas entradas</strong>
           <span className="ac-muted">{qtdAlunos} rosto{qtdAlunos === 1 ? '' : 's'}</span>
         </div>
+        {semSom && (
+          <button type="button" className="ac-rec-religar"
+            onClick={() => { destravarSom(); setSemSom(!somLigado()) }}
+            title="A tela voltou sozinha de uma atualização e o navegador bloqueou o som">
+            🔊 Ligar o som
+          </button>
+        )}
         {ultimas.length === 0 && <p className="ac-muted">Ninguém ainda.</p>}
         {ultimas.map(u => (
           <div key={u.id} className="ac-rec-ultima">
@@ -683,6 +716,7 @@ function esperar(ms) { return new Promise(r => setTimeout(r, ms)) }
 // Som: o iPad só toca depois de um toque na tela, por isso o botão Começar
 // "destrava" o áudio.
 let audioCtx = null
+function somLigado() { return !!audioCtx && audioCtx.state === 'running' }
 function destravarSom() {
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)()
