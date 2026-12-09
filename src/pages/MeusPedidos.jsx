@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
 import { listarPedidosSalvos, salvarPedidosSalvos, EXPIRA_CONCLUIDO_MS } from '../lib/meusPedidos'
+import { prepararPedirDeNovo } from '../lib/refazerPedido'
 
 const STATUS_INFO = {
   aguardando_pagamento: { label: 'Aguardando pagamento', cor: '#a16207', bg: '#fef9c3' },
@@ -25,6 +26,7 @@ export default function MeusPedidos() {
   const lojaFiltro = params.get('loja')
   const [pedidos, setPedidos] = useState([])
   const [loading, setLoading] = useState(true)
+  const [slugs, setSlugs] = useState({})   // empresa_id -> slug (caminho da loja)
 
   useEffect(() => {
     async function load() {
@@ -34,7 +36,7 @@ export default function MeusPedidos() {
 
       const { data } = await supabase
         .from('pedidos_delivery')
-        .select('id, numero_pedido, status, total, created_at, cliente_nome, pix_status, forma_pagamento')
+        .select('id, empresa_id, itens, numero_pedido, status, total, created_at, cliente_nome, pix_status, forma_pagamento')
         .in('id', salvos.map(s => s.id))
 
       const porId = Object.fromEntries((data ?? []).map(p => [p.id, p]))
@@ -65,6 +67,12 @@ export default function MeusPedidos() {
 
       if (mudou) salvarPedidosSalvos(todos)
       visiveis.sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      // Pra "Pedir de novo" levar o cliente na loja certa.
+      const ids = [...new Set(visiveis.map(p => p.empresa_id).filter(Boolean))]
+      if (ids.length) {
+        const { data: lojas } = await supabase.from('empresas').select('id, slug').in('id', ids)
+        setSlugs(Object.fromEntries((lojas ?? []).map(l => [l.id, l.slug])))
+      }
       setPedidos(visiveis)
       setLoading(false)
     }
@@ -95,15 +103,10 @@ export default function MeusPedidos() {
           pedidos.map(p => {
             const st = STATUS_INFO[p.status] ?? STATUS_INFO.aguardando
             return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => navigate(`/pedido/${p.id}`)}
-                style={{
-                  display: 'block', width: '100%', textAlign: 'left', cursor: 'pointer',
-                  background: '#16161f', border: '1px solid rgba(255,255,255,.08)', borderRadius: 12, padding: 14,
-                }}
-              >
+              <div key={p.id} style={{ background: '#16161f', border: '1px solid rgba(255,255,255,.08)', borderRadius: 12, padding: 14 }}>
+              <div role="button" tabIndex={0} onClick={() => navigate(`/pedido/${p.id}`)}
+                onKeyDown={e => { if (e.key === 'Enter') navigate(`/pedido/${p.id}`) }}
+                style={{ display: 'block', width: '100%', textAlign: 'left', cursor: 'pointer' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <span style={{ fontWeight: 800, fontSize: 15, color: '#fff' }}>
                     #{p.numero_pedido ?? p.id.slice(-4).toUpperCase()}
@@ -121,7 +124,14 @@ export default function MeusPedidos() {
                   <span>{new Date(p.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
                   <strong style={{ color: '#fff' }}>R$ {fmt(p.total)}</strong>
                 </div>
-              </button>
+              </div>
+              {(p.status === 'entregue' || p.status === 'cancelado') && Array.isArray(p.itens) && p.itens.length > 0 && (
+                <button type="button" onClick={() => { prepararPedirDeNovo(p); window.location.assign(slugs[p.empresa_id] ? `/${slugs[p.empresa_id]}` : `/loja/${p.empresa_id}`) }}
+                  style={{ marginTop: 10, width: '100%', background: '#7c3aed', color: '#fff', fontWeight: 800, fontSize: 14, border: 'none', borderRadius: 10, padding: '11px 0', cursor: 'pointer' }}>
+                  🔁 Pedir de novo
+                </button>
+              )}
+              </div>
             )
           })
         )}

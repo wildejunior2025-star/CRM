@@ -557,6 +557,21 @@ function PixVencido({ pedido, voltarPara }) {
   )
 }
 
+// Pedido que já acabou (entregue ou cancelado): "pedir a mesma coisa de novo".
+// A sacola volta pronta; o cliente só confere e finaliza.
+function PedirDeNovo({ pedido, voltarPara }) {
+  function refazer() {
+    prepararPedirDeNovo(pedido)
+    window.location.assign(voltarPara)
+  }
+  return (
+    <button type="button" onClick={refazer}
+      style={{ display: 'block', width: '100%', background: 'var(--dpd-accent, #7c3aed)', color: '#fff', fontWeight: 800, fontSize: 16, border: 'none', borderRadius: 12, padding: '15px 0', cursor: 'pointer' }}>
+      🔁 Pedir de novo (os mesmos itens)
+    </button>
+  )
+}
+
 // Prazo do PIX na tela do QR: o cliente precisa VER o tempo, e o código some
 // quando ele acaba. O prazo é o do pedido (pix_expira_em).
 function PrazoPix({ pedido, voltarPara, children }) {
@@ -1100,6 +1115,16 @@ export default function DeliveryPedido() {
             >
               {Number(cashback.ganhou) > 0 ? 'Ver meu saldo e indicar' : 'Pegar meu link'}
             </a>
+          </section>
+        )}
+
+        {/* Pedido concluído ou cancelado: refazer com um toque (o Pix vencido tem o botão dele, logo abaixo) */}
+        {(pedido.status === 'entregue' || (isCancelado && !(temPixOnline(pedido) && pedido.pix_status === 'pendente'))) && (
+          <section className="dpd-card">
+            <p style={{ margin: '0 0 10px', fontSize: 14, textAlign: 'center', opacity: .85 }}>
+              {pedido.status === 'entregue' ? 'Gostou? Peça a mesma coisa de novo, já fica tudo na sacola.' : 'Quer tentar de novo? A sacola volta pronta.'}
+            </p>
+            <PedirDeNovo pedido={pedido} voltarPara={caminhoLoja} />
           </section>
         )}
 
