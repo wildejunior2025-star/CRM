@@ -974,6 +974,8 @@ export default function DeliveryCheckout() {
   const [nomeCadastro, setNomeCadastro] = useState(null)
   const [telDuvida, setTelDuvida] = useState(false)
   const telConfirmadoRef = useRef(false)
+  // O telefone que está na tela veio PRONTO no link (?t=) e a pessoa não digitou nada.
+  const [telDuvidaLink, setTelDuvidaLink] = useState(false)
   const enderecoCadastroRef = useRef(null)
   const [reconfirmar, setReconfirmar] = useState(false) // só a minoria com endereço errado: obriga remarcar o pino uma vez
   // POR QUE reconfirmar (mig 0394). 'bairro' = o mapa achou a rua em outro
@@ -2357,8 +2359,17 @@ export default function DeliveryCheckout() {
     // dono é sobrescrito.
     const primeiroNome = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '')
       .toLowerCase().trim().split(/\s+/)[0] || ''
-    if (nomeCadastro && !telConfirmadoRef.current
-        && primeiroNome(form.nome) && primeiroNome(form.nome) !== primeiroNome(nomeCadastro)) {
+    // Zebu, 07-08/12/2026: o link do robô leva o telefone de quem conversou
+    // (?t=). A loja encaminhou esse mesmo link a 338 pessoas e todas pediram com
+    // o número de uma só, que passou a receber os avisos dos pedidos dos outros.
+    // Número que veio do link e que a pessoa não digitou sempre pergunta antes.
+    const telTela = form.telefone.replace(/\D/g, '')
+    const telLink = String(state?.telefone ?? '').replace(/\D/g, '')
+    const veioDoLink = telLink.length >= 10 && telTela === telLink && !telConfirmadoRef.current
+    const nomeDiferente = nomeCadastro && !telConfirmadoRef.current
+        && primeiroNome(form.nome) && primeiroNome(form.nome) !== primeiroNome(nomeCadastro)
+    if (nomeDiferente || veioDoLink) {
+      setTelDuvidaLink(!nomeDiferente)
       setTelDuvida(true)
       setPasso(0)
       setTimeout(() => {
@@ -2635,6 +2646,7 @@ export default function DeliveryCheckout() {
                         // Número novo: a confirmação e o dono antigo não valem mais.
                         telConfirmadoRef.current = false
                         setTelDuvida(false)
+                        setTelDuvidaLink(false)
                         if (reconhecidoRef.current) {
                           reconhecidoRef.current = false
                           setReconhecido(false)
@@ -2654,8 +2666,11 @@ export default function DeliveryCheckout() {
                     }}>
                       <div style={{ fontWeight: 700, marginBottom: 4 }}>⚠️ Esse WhatsApp é seu?</div>
                       <div style={{ opacity: .85 }}>
-                        O número <strong>{form.telefone}</strong> já está cadastrado aqui em nome de outra
-                        pessoa. Os avisos do pedido vão pra esse WhatsApp.
+                        {telDuvidaLink
+                          ? <>O número <strong>{form.telefone}</strong> veio preenchido pelo link que você abriu.
+                              Os avisos do pedido (confirmação, saída pra entrega) vão pra esse WhatsApp. É o seu?</>
+                          : <>O número <strong>{form.telefone}</strong> já está cadastrado aqui em nome de outra
+                              pessoa. Os avisos do pedido vão pra esse WhatsApp.</>}
                       </div>
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
                         <button type="button"
@@ -2679,7 +2694,7 @@ export default function DeliveryCheckout() {
                             // Número é dele, mas o endereço do cadastro é de OUTRA pessoa:
                             // não vale. Só limpa se a tela ainda mostra o endereço do
                             // cadastro (se ele já digitou o dele, fica).
-                            if (enderecoCadastroRef.current && chaveEndereco(form) === enderecoCadastroRef.current) {
+                            if (!telDuvidaLink && enderecoCadastroRef.current && chaveEndereco(form) === enderecoCadastroRef.current) {
                               setForm(prev => ({ ...prev, cep: '', rua: '', numero: '', complemento: '', bairro: '' }))
                               setPinSalvo(null)
                               setCoordCliente(null)
