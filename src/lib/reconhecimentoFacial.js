@@ -409,9 +409,13 @@ export function miniaturaDoRosto(video, caixa, lado = 160) {
 
 // Situação da mensalidade pelo vencimento (data 'AAAA-MM-DD').
 // Quantos dias o aluno ainda entra depois de vencer. Venceu hoje: laranja.
-// Primeiro e segundo dia de atraso: laranja, ainda passa. Do terceiro em
+// Os três primeiros dias de atraso: laranja, ainda passa. Do quarto em
 // diante: vermelho e a catraca não abre.
-export const CARENCIA_DIAS = 2
+//
+// Era 2 dia. Virou 3 em 09/12/2026, a pedido do dono: quem vence numa sexta
+// só encontra a recepção na segunda e levava barrada na porta por causa do
+// fim de semana.
+export const CARENCIA_DIAS = 3
 
 export function situacaoAluno(aluno) {
   if (!aluno.ativo) return { status: 'inativo', texto: 'Matrícula inativa' }

@@ -371,6 +371,15 @@ export default function AcademiaRecepcao() {
           empatadas++
           if (empatadas === DESCONHECIDO_LEITURAS && Date.now() > cartaoAte) {
             cartaoAtualId = null
+            // Vai pra lista do lado tambem. Sem isso o empate nao deixava
+            // rastro nenhum: sumia da tela em segundos e nem a recepcao
+            // sabia dizer depois quem tinha sido. No banco ainda nao da pra
+            // guardar — academia_acessos.resultado so aceita
+            // liberado/vencido/inativo, e mexer nisso pede migracao.
+            setUltimas(u => [{
+              id: Date.now(), nome: `${achado.aluno.nome} ou ${achado.outro.nome}`,
+              foto: achado.aluno.foto, status: 'empate', hora: new Date(),
+            }, ...u].slice(0, 6))
             mostrar({ empate: [achado.aluno.nome, achado.outro.nome] })
           }
           await esperar(0)
@@ -556,7 +565,7 @@ export default function AcademiaRecepcao() {
             <div>
               <div>{u.nome}</div>
               <small className={`ac-status ac-${u.status}`}>
-                {u.hora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · {u.status === 'liberado' ? 'liberado' : u.status}
+                {u.hora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · {u.status === 'liberado' ? 'liberado' : u.status === 'empate' ? 'não confirmou' : u.status}
               </small>
             </div>
           </div>
@@ -626,16 +635,27 @@ function CartaoAcesso({ cartao }) {
       </div>
     )
   }
-  // Esse rosto serve pra dois cadastros. Mostrar os dois nomes é o que
-  // resolve: é assim que a recepção descobre que a mesma pessoa está
-  // cadastrada duas vezes — e enquanto estiver, a catraca não abre.
+  // A leitura ficou entre dois cadastros e nenhum ganhou com folga. A catraca
+  // não abre: abrir no mais parecido é justo o erro que o dono passou meses
+  // caçando — aluno pagando aparecendo como vencido porque entrou no nome do
+  // outro.
+  //
+  // Mas o cartão NÃO acusa cadastro repetido. Medi a base em 09/12/2026: 42
+  // pares de alunos podem empatar, e a maioria é gente diferente mesmo, só
+  // com foto fraca. O texto antigo ("apague o repetido") mandava a recepção
+  // apagar a ficha de um aluno bom. Os dois nomes continuam na tela, que é o
+  // que deixa a recepção enxergar um repetido de verdade quando é um.
+  //
+  // Cor própria: antes era o mesmo cinza de "não reconhecido", e aí ninguém
+  // na academia conseguia dizer qual dos dois avisos tinha aparecido.
   if (cartao.empate) {
     return (
-      <div className="ac-rec-cartao ac-rec-desconhecido">
+      <div className="ac-rec-cartao ac-rec-empate">
         <div className="ac-rec-icone">!</div>
-        <h2>Dois cadastros com esse rosto</h2>
-        <p>{cartao.empate.join('  ·  ')}</p>
-        <p>Procure a recepção pra apagar o repetido</p>
+        <h2>Não deu pra confirmar</h2>
+        <p>Esse rosto ficou entre dois cadastros:</p>
+        <p><strong>{cartao.empate.join('  ·  ')}</strong></p>
+        <p>A recepção libera e tira uma foto nova</p>
       </div>
     )
   }

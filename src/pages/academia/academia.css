@@ -105,6 +105,11 @@
    de quem esta em dia nem o vermelho de quem levou barrada. */
 .ac-rec-carencia { background: rgba(217, 119, 6, .95); }
 .ac-rec-desconhecido { background: rgba(71, 85, 105, .93); }
+/* Empate entre dois cadastros. Roxo porque nao e barrada (o aluno pode estar
+   em dia) nem rosto estranho: e a catraca dizendo que nao tem certeza de
+   quem e. Antes usava o cinza do "nao reconhecido" e ninguem na academia
+   sabia dizer qual dos dois avisos tinha dado na tela. */
+.ac-rec-empate { background: rgba(126, 34, 206, .94); }
 .ac-rec-icone { font-size: 90px; font-weight: 800; line-height: 1; }
 @keyframes ac-entra { from { transform: scale(.94); opacity: 0; } to { transform: none; opacity: 1; } }
 
@@ -284,6 +289,7 @@ body { overflow-x: hidden; }
 
 /* Cortesia: treina de graca. Nao e "em dia" nem "vencido" — e outra coisa. */
 .ac-status.ac-cortesia { color: #6b21a8; background: #f3e8ff; }
+.ac-status.ac-empate { color: #fff; background: #7e22ce; }
 
 /* Diagnostico da captura: fica discreto embaixo, so enquanto captura. */
 .ac-captura-diag { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font-size: 12px; color: #cfc8e8; background: rgba(0,0,0,.55); padding: 4px 8px; }
