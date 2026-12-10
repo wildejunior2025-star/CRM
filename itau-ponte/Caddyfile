@@ -34,6 +34,19 @@
 			}
 		}
 	}
+	# Aviso de Pix pago: cadastramos ".../pix-recebido" e o Itaú chama ".../pix-recebido/pix".
+	handle /pix-recebido/pix {
+		rewrite * /functions/v1/itau-pix-recebido
+		reverse_proxy https://ycytrsqdvrviihkqfvno.supabase.co {
+			header_up x-ponte-segredo {$PONTE_SEGREDO}
+			header_up x-itau-ambiente {args[0]}
+			header_up -Authorization
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 4s
+			}
+		}
+	}
 	handle {
 		respond "nao encontrado" 404
 	}
@@ -57,4 +70,15 @@ itau.fwcinter.com {
 		}
 	}
 	import repassar producao
+}
+
+# SAÍDA: o Supabase chama o Itaú por aqui (o certificado da FWC fica só na ponte,
+# e a saída tem IP fixo). Sem certificado de cliente; só entra com a senha da ponte.
+#   /{ambiente}/token      → token OAuth do Itaú
+#   /{ambiente}/pix/...    → API Pix (regulatorio-pix/v2)
+# ENQUANTO o Itaú não mandar o certificado e os endereços de homologação, responde 503.
+itau-saida.fwcinter.com {
+	@sem_senha not header x-ponte-segredo {$PONTE_SEGREDO}
+	respond @sem_senha "nao autorizado" 401
+	respond "aguardando o certificado do Itau" 503
 }

@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { credItau, criarCob, consultarCob, cancelarCob, novoTxid, garantirWebhookPix, type CredItau } from '../_shared/itauPix.ts'
 
 // COMANDA-PIX (mig 0193) — cobrança PIX da MESA, na conta do Mercado Pago DA LOJA.
 //
@@ -6,6 +7,12 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 // valor exato da comanda e devolve o QR. Quem fecha a conta é o
 // mercadopago-webhook, quando o MP confirma que o dinheiro caiu — nunca a tela.
 // Print de comprovante não fecha mesa aqui.
+//
+// PIX ITAÚ (mig 0478): loja com empresas.pix_provedor = 'itau' cobra pela API Pix
+// do Itaú (padrão Bacen) em vez do MP. A cobrança fica na mesma tabela com
+// provedor = 'itau' e mp_payment_id = pedido_externo_id = txid; quem fecha a
+// conta é o itau-pix-recebido (aviso do Itaú) ou o "conferir", pela mesma RPC.
+// No Itaú o dinheiro cai 100% na conta da loja: não há application_fee.
 //
 // Igual ao cliente-pix (fiado) e diferente do create-pix-payment (delivery):
 // loja sem Mercado Pago conectado NÃO cobra. É dinheiro do freguês indo pra
@@ -91,6 +98,31 @@ async function valorDaComanda(sb: SB, comandaId: string, empresaId: string, apli
   return { total: Math.round((subtotal + taxa) * 100) / 100, subtotal, taxa, empresaNome: emp?.nome ?? 'Loja' }
 }
 
+// "Já paguei" do Pix Itaú: pergunta a cobrança (GET /cob/{txid}) e fecha a mesa
+// pela mesma RPC do aviso. Só fecha se o que entrou cobre o valor da cobrança.
+// deno-lint-ignore no-explicit-any
+async function conferirItau(sb: SB, cob: any) {
+  const cred = await credItau(sb, cob.empresa_id)
+  if (!cred) return { status: 'pendente' }
+  try {
+    const c = await consultarCob(cred, cob.mp_payment_id)
+    const pago = (c?.pix ?? []).reduce((s: number, p: { valor?: string }) => s + Number(p.valor ?? 0), 0)
+    if (c?.status === 'CONCLUIDA' && pago + 0.005 >= Number(cob.valor)) {
+      const e2e = (c.pix ?? [])[0]?.endToEndId ?? null
+      if (e2e) await sb.from('comanda_pix_cobrancas').update({ status_detalhe: 'e2e:' + e2e }).eq('id', cob.id)
+      const { data: res } = await sb.rpc('confirmar_pix_comanda', { p_mp_payment_id: String(cob.mp_payment_id) })
+      return { status: 'pago', resultado: res }
+    }
+    if (String(c?.status ?? '').startsWith('REMOVIDA')) {
+      await sb.from('comanda_pix_cobrancas').update({ status: 'expirado' }).eq('id', cob.id).eq('status', 'pendente')
+      return { status: 'expirado' }
+    }
+  } catch (e) {
+    console.error('[pix itau] conferir:', (e as Error).message)
+  }
+  return { status: 'pendente' }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 
@@ -112,8 +144,12 @@ Deno.serve(async (req) => {
     // quem fecha a conta é a RPC, com o MP tendo dito 'approved'.
     if (acao === 'conferir') {
       const { data: cob } = await sbUser.from('comanda_pix_cobrancas')
-        .select('id, empresa_id, mp_payment_id, status, comanda_id, canal').eq('id', body.cobranca_id).maybeSingle()
+        .select('id, empresa_id, mp_payment_id, status, comanda_id, canal, provedor, valor').eq('id', body.cobranca_id).maybeSingle()
       if (!cob || cob.canal === 'maquininha') return json({ error: 'Cobrança não encontrada.' }, 404)
+      if (cob.provedor === 'itau') {
+        if (cob.status === 'pago') return json({ status: 'liquidado' })
+        return json(await conferirItau(sb, cob))
+      }
       // 'liquidado' = já estava pago ANTES desta pergunta, e não acabou de cair.
       // A diferença existe por causa de tela velha: aba aberta desde antes da
       // atualização ficava anunciando "PIX recebido!" de 15 em 15 segundos por
@@ -141,9 +177,15 @@ Deno.serve(async (req) => {
     // ── Cancelar: o cliente desistiu do PIX e vai pagar de outro jeito ──────
     if (acao === 'cancelar') {
       const { data: cob } = await sbUser.from('comanda_pix_cobrancas')
-        .select('id, empresa_id, mp_payment_id, status, canal').eq('id', body.cobranca_id).maybeSingle()
+        .select('id, empresa_id, mp_payment_id, status, canal, provedor').eq('id', body.cobranca_id).maybeSingle()
       if (!cob || cob.canal === 'maquininha') return json({ error: 'Cobrança não encontrada.' }, 404)
       if (cob.status === 'pago') return json({ status: 'pago' })
+      if (cob.provedor === 'itau') {
+        const cred = await credItau(sb, cob.empresa_id)
+        if (cred) await cancelarCob(cred, cob.mp_payment_id).catch(() => { /* expira sozinha em 30 min */ })
+        await sb.from('comanda_pix_cobrancas').update({ status: 'cancelado' }).eq('id', cob.id).eq('status', 'pendente')
+        return json({ status: 'cancelado' })
+      }
 
       // Cancela também no MP: QR vivo é QR que alguém ainda pode pagar depois,
       // e aí entra dinheiro sem conta aberta pra receber.
@@ -173,9 +215,20 @@ Deno.serve(async (req) => {
       return json({ error: 'Esta conta já foi fechada.' }, 400)
     }
 
-    const token = await tokenDaLoja(sb, com.empresa_id)
-    if (!token) {
-      return json({ error: 'Esta loja ainda não conectou o Mercado Pago. Conecte em Loja → Pagamento pra cobrar no PIX online.' }, 400)
+    const { data: empPix } = await sb.from('empresas').select('pix_provedor').eq('id', com.empresa_id).maybeSingle()
+    const viaItau = empPix?.pix_provedor === 'itau'
+    let token: string | null = null
+    let credI: CredItau | null = null
+    if (viaItau) {
+      credI = await credItau(sb, com.empresa_id)
+      if (!credI) {
+        return json({ error: 'Esta loja cobra o PIX pelo Itaú, mas a conexão com o Itaú não está ativa. Veja em Loja → Pagamento.' }, 400)
+      }
+    } else {
+      token = await tokenDaLoja(sb, com.empresa_id)
+      if (!token) {
+        return json({ error: 'Esta loja ainda não conectou o Mercado Pago. Conecte em Loja → Pagamento pra cobrar no PIX online.' }, 400)
+      }
     }
 
     const { total, subtotal, taxa, empresaNome } = await valorDaComanda(sb, comandaId, com.empresa_id, aplicarTaxa)
@@ -227,6 +280,53 @@ Deno.serve(async (req) => {
     }
 
     const expira = new Date(Date.now() + MINUTOS_VALIDADE * 60 * 1000)
+
+    if (viaItau && credI) {
+      const txid = novoTxid()
+      // deno-lint-ignore no-explicit-any
+      let it: any
+      try {
+        it = await criarCob(credI, txid, valorCobrar, MINUTOS_VALIDADE * 60, `Mesa · ${empresaNome}`)
+      } catch (e) {
+        return json({ error: (e as Error).message || 'O Itaú recusou a cobrança.' }, 400)
+      }
+      const copia = String(it?.pixCopiaECola ?? '')
+      if (!copia) {
+        console.error('[pix itau] cobrança sem copia e cola', txid, it?.status)
+        return json({ error: 'O Itaú não devolveu o código do PIX. Tente de novo.' }, 502)
+      }
+      // O desenho do QR só carrega aqui (loja Itaú): se ele falhar, o PIX do MP nem percebe.
+      let qrB64: string | null = null
+      try { qrB64 = await (await import('../_shared/qrPng.ts')).qrPngBase64(copia) }
+      catch (e) { console.error('[pix itau] não desenhou o QR:', (e as Error).message) }
+      const { data: cobI, error: dbErrI } = await sb.from('comanda_pix_cobrancas').insert({
+        empresa_id:        com.empresa_id,
+        comanda_id:        comandaId,
+        valor:             valorCobrar,
+        aplicar_taxa:      aplicarTaxa,
+        cliente_id:        body.cliente_id ?? com.cliente_id ?? null,
+        provedor:          'itau',
+        mp_payment_id:     txid,
+        pedido_externo_id: txid,
+        qr_code:           copia,
+        qr_base64:         qrB64,
+        criada_por:        body.criada_por ?? null,
+        parte,
+        expira_em:         expira.toISOString(),
+      }).select('id').single()
+      if (dbErrI) {
+        console.error('DB error (itau):', dbErrI.message)
+        await cancelarCob(credI, txid).catch(() => {})
+        return json({ error: dbErrI.message }, 500)
+      }
+      // Primeira cobrança da loja: cadastra o aviso de Pix pago (sem segurar a resposta).
+      // deno-lint-ignore no-explicit-any
+      ;(globalThis as any).EdgeRuntime?.waitUntil?.(garantirWebhookPix(sb, credI))
+      return json({
+        cobranca_id: cobI.id, valor: valorCobrar, total, subtotal, taxa,
+        qr_code: copia, qr_base64: qrB64, expira_em: expira.toISOString(),
+      })
+    }
 
     const paymentBody: Record<string, unknown> = {
       transaction_amount: valorCobrar,
