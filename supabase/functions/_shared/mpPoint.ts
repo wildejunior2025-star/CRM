@@ -86,7 +86,7 @@ export async function aplicarOrder(sb: SB, cob: any, order: any): Promise<{ stat
 export async function lerOrder(token: string, orderId: string) {
   const r = await fetch(`${MP_API}/v1/orders/${orderId}`, { headers: { Authorization: `Bearer ${token}` } })
   const body = await r.json().catch(() => ({}))
-  return { ok: r.ok, status: r.status, order: body }
+  return { ok: r.ok, status: r.status, body: body, order: body }
 }
 
 // Motivo em português pra quem está na mesa. O MP responde em inglês técnico.

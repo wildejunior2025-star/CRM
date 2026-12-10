@@ -38,7 +38,7 @@ export default function CardMaquininha({ empresa, refreshProfile, fechada = fals
   async function carregar() {
     if (!empresa?.id) return
     const { data } = await supabase.from('maquininhas')
-      .select('id, terminal_id, apelido, modo, ativa').eq('empresa_id', empresa.id).order('created_at')
+      .select('id, terminal_id, apelido, modo, ativa').eq('empresa_id', empresa.id).eq('provedor', 'mercadopago').order('created_at')
     setLista(data ?? [])
     setApelidos(Object.fromEntries((data ?? []).map(m => [m.id, m.apelido ?? ''])))
   }

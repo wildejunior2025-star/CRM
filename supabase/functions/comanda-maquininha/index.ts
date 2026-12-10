@@ -1,5 +1,22 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { MP_API, tokenPoint, aplicarOrder, lerOrder, motivoLegivel } from '../_shared/mpPoint.ts'
+import {
+  STONE_API, cabecalhos, contaStone, criarPedido, fecharPedido, conferirPedido, erroLegivel,
+} from '../_shared/stoneConnect.ts'
+
+// Provedores (mig 0477): cada maquininha diz de que banco ela é (maquininhas.provedor).
+// A tela da mesa não sabe a diferença: manda criar/conferir/cancelar pra cá e
+// esta função decide se fala com o Mercado Pago ou com a Stone.
+//   mercadopago → API Orders do Point (token OAuth em mercadopago_point_contas)
+//   stone       → Connect Stone 2.0 / Pagar.me v5 (sk_ em stone_contas)
+//
+// Ações só da Stone (Loja → Pagamento → Stone):
+//   stone_conectar    → confere a sk_ no Pagar.me e guarda (só o dono)
+//   stone_desconectar → apaga a chave
+//   stone_terminal    → cadastra a maquininha pelo número de série (a Stone
+//                       não tem API que liste as maquininhas da conta)
+const MINUTOS_NA_STONE = 15
+const SEM_STONE = 'Esta loja ainda não conectou a Stone. O dono conecta em Loja → Pagamento → Stone.'
 
 // COMANDA-MAQUININHA (mig 0447) — cobrar a mesa na maquininha Point da loja.
 //
@@ -59,6 +76,115 @@ async function quemChamou(sb: SB, sbUser: SB) {
   return { userId: user.id as string, empresaId: p.empresa_id as string, perfil: String(p.perfil ?? '') }
 }
 
+// Quanto mandar pra maquininha: o que falta da conta (ou o valor pedido, se
+// couber). Vale pros dois bancos — a regra é uma só.
+// deno-lint-ignore no-explicit-any
+async function quantoCobrar(sb: SB, body: any, com: any, aplicarTaxa: boolean):
+  Promise<{ erro: string } | { total: number; empresaNome: string; valorCobrar: number; rotulo: string }> {
+  const { total, empresaNome } = await valorDaComanda(sb, com.id, com.empresa_id, aplicarTaxa)
+  if (!(total > 0)) return { erro: 'A conta está zerada.' }
+
+  // O que já está aberto ou pago nesta mesa (PIX e maquininha somam juntos).
+  const { data: jaTem } = await sb.from('comanda_pix_cobrancas')
+    .select('valor').eq('comanda_id', com.id).in('status', ['pendente', 'pago'])
+  const jaCobrado = (jaTem ?? []).reduce((s: number, c: { valor: number }) => s + Number(c.valor ?? 0), 0)
+
+  const pedido = Number(body.valor ?? 0)
+  const valorCobrar = Math.round((pedido > 0 ? pedido : total - jaCobrado) * 100) / 100
+  if (valorCobrar <= 0) return { erro: 'Esta mesa já tem cobrança cobrindo a conta inteira.' }
+  if (jaCobrado + valorCobrar > total + 0.05) {
+    return { erro: `Passa do total: a conta é ${total.toFixed(2)} e já tem ${jaCobrado.toFixed(2)} cobrado. Cabe no máximo ${(total - jaCobrado).toFixed(2)}.` }
+  }
+
+  let rotulo = 'Conta'
+  if (com.mesa_id) {
+    const { data: mesa } = await sb.from('mesas').select('numero').eq('id', com.mesa_id).maybeSingle()
+    if (mesa?.numero != null) rotulo = `Mesa ${mesa.numero}`
+  }
+  return { total, empresaNome, valorCobrar, rotulo }
+}
+
+// Motivo em português (Stone). O estorno/recusa de cartão a própria maquininha
+// mostra; aqui só chega pedido cancelado ou que venceu.
+function motivoStone(detalhe?: string | null): string {
+  const d = String(detalhe ?? '').toLowerCase()
+  if (d.includes('canceled_by_api')) return 'Cobrança cancelada pelo sistema.'
+  if (d.includes('expired')) return `Ninguém pagou em ${MINUTOS_NA_STONE} minutos; tirei da maquininha.`
+  if (d.includes('canceled')) return 'Cancelada na maquininha.'
+  if (d.includes('failed')) return 'O pagamento não foi aprovado.'
+  return detalhe ? `Não aprovado (${detalhe}).` : 'Não aprovado.'
+}
+
+// ── Criar a cobrança numa maquininha STONE (Connect 2.0) ─────────────────
+// deno-lint-ignore no-explicit-any
+async function criarNaStone(sb: SB, body: any, com: any, maq: any, aplicarTaxa: boolean) {
+  const conta = await contaStone(sb, com.empresa_id)
+  if (!conta) return json({ error: SEM_STONE }, 400)
+
+  // Pedidos vencidos desta loja saem da maquininha antes (a Stone aceita no
+  // máximo 30 abertos; se encher, a maquininha para de mostrar pedido novo).
+  const { data: vencidas } = await sb.from('comanda_pix_cobrancas')
+    .select('id, empresa_id, status, pedido_externo_id')
+    .eq('empresa_id', com.empresa_id).eq('provedor', 'stone').eq('status', 'pendente')
+    .lt('expira_em', new Date().toISOString()).limit(5)
+  for (const v of vencidas ?? []) {
+    const res = await conferirPedido(sb, conta.sk, v)
+    if (res.status !== 'pendente') continue
+    const f = await fecharPedido(conta.sk, v.pedido_externo_id, 'canceled')
+    if (f.ok) await sb.from('comanda_pix_cobrancas').update({ status: 'expirado', status_detalhe: 'expired' }).eq('id', v.id).eq('status', 'pendente')
+  }
+
+  // A mesma mesa não pode ter duas cobranças abertas na Stone.
+  const { data: dessaMesa } = await sb.from('comanda_pix_cobrancas')
+    .select('id').eq('comanda_id', com.id).eq('provedor', 'stone').eq('status', 'pendente').limit(1).maybeSingle()
+  if (dessaMesa) return json({ error: 'Esta mesa já está esperando o pagamento na maquininha. Cancele aquela antes de mandar de novo.' }, 409)
+
+  // No modo Direto a maquininha abre a tela de pagamento sozinha: uma por vez.
+  if (conta.fluxo === 'direto') {
+    const { data: ocupada } = await sb.from('comanda_pix_cobrancas')
+      .select('id').eq('maquininha_id', maq.id).eq('status', 'pendente').limit(1).maybeSingle()
+    if (ocupada) return json({ error: `A maquininha ${maq.apelido ? `"${maq.apelido}" ` : ''}está ocupada com a cobrança de outra mesa. Espere terminar ou cancele aquela.` }, 409)
+  }
+
+  const q = await quantoCobrar(sb, body, com, aplicarTaxa)
+  if ('erro' in q) return json({ error: q.erro }, 400)
+
+  const cobrancaId = crypto.randomUUID()
+  const tipo = body.tipo === 'debito' ? 'debit' : body.tipo === 'credito' ? 'credit' : body.tipo === 'pix' ? 'pix' : null
+  if (conta.fluxo === 'direto' && !tipo) return json({ error: 'Escolha débito, crédito ou PIX antes de mandar pra maquininha.' }, 400)
+
+  const r = await criarPedido(conta.sk, {
+    cobrancaId, valor: q.valorCobrar, rotulo: q.rotulo,
+    descricao: `${q.rotulo} · ${q.empresaNome}`, serial: maq.terminal_id, fluxo: conta.fluxo, tipo,
+  })
+  const orderId = String(r.body?.id ?? '')
+  if (!r.ok || !orderId.startsWith('or_')) {
+    console.error('[stone] criar:', r.status, JSON.stringify(r.body).slice(0, 500))
+    return json({ error: erroLegivel(r.status, r.body) }, 400)
+  }
+
+  const expira = new Date(Date.now() + MINUTOS_NA_STONE * 60 * 1000)
+  const parte = Number.isInteger(body?.parte) ? body.parte as number : null
+  const { error: dbErr } = await sb.from('comanda_pix_cobrancas').insert({
+    id: cobrancaId, empresa_id: com.empresa_id, comanda_id: com.id, valor: q.valorCobrar,
+    aplicar_taxa: aplicarTaxa, cliente_id: body.cliente_id ?? com.cliente_id ?? null,
+    canal: 'maquininha', provedor: 'stone', pedido_externo_id: orderId, maquininha_id: maq.id,
+    criada_por: body.criada_por ?? null, parte, expira_em: expira.toISOString(),
+  })
+  if (dbErr) {
+    // O pedido já está na maquininha e não ficou registrado: tira de lá,
+    // senão o cliente paga uma conta que o sistema não conhece.
+    console.error('[stone] DB error:', dbErr.message)
+    await fecharPedido(conta.sk, orderId, 'canceled').catch(() => {})
+    return json({ error: 'Não consegui registrar a cobrança. Tente de novo.' }, 500)
+  }
+
+  return json({
+    cobranca_id: cobrancaId, canal: 'maquininha', provedor: 'stone', valor: q.valorCobrar, total: q.total,
+    maquininha: maq.apelido || maq.terminal_id, expira_em: expira.toISOString(), fluxo: conta.fluxo,
+  })
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 
@@ -71,6 +197,76 @@ Deno.serve(async (req) => {
 
     const sbUser = createClient(SUPABASE_URL, SUPABASE_ANON, { global: { headers: { Authorization: auth } } })
     const sb = createClient(SUPABASE_URL, SUPABASE_KEY)
+
+    // ── STONE: conectar a conta (sk_ da Account da loja no Pagar.me) ────────
+    if (acao === 'stone_conectar') {
+      const eu = await quemChamou(sb, sbUser)
+      if (!eu) return json({ error: 'Faça login de novo.' }, 401)
+      if (!['admin', 'super_admin'].includes(eu.perfil)) return json({ error: 'Só o dono da loja conecta a Stone.' }, 403)
+      const sk = String(body.secret_key ?? '').trim()
+      const stonecode = String(body.stonecode ?? '').replace(/\D/g, '') || null
+      const fluxo = body.fluxo === 'direto' ? 'direto' : 'listado'
+      if (!/^sk_[A-Za-z0-9_]{10,}$/.test(sk)) return json({ error: 'A chave tem que começar com sk_ (Pagar.me → Desenvolvimento → Chaves → Chave secreta).' }, 400)
+
+      // Confere a chave antes de guardar: lista 1 pedido da conta.
+      const r = await fetch(`${STONE_API}/orders?size=1`, { headers: cabecalhos(sk, false) })
+      if (r.status === 401 || r.status === 403) return json({ error: 'O Pagar.me não aceitou esta chave. Confira se copiou a chave SECRETA (sk_) inteira.' }, 400)
+      if (!r.ok) {
+        console.error('[stone] conferir chave:', r.status, (await r.text().catch(() => '')).slice(0, 300))
+        return json({ error: `O Pagar.me não respondeu agora (${r.status}). Tente de novo.` }, 400)
+      }
+      const { error: e1 } = await sb.from('stone_contas').upsert({
+        empresa_id: eu.empresaId, secret_key: sk, secret_env: null, stonecode, fluxo,
+        updated_at: new Date().toISOString(),
+      })
+      if (e1) { console.error('[stone] salvar conta:', e1.message); return json({ error: 'Não consegui salvar. Tente de novo.' }, 500) }
+      await sb.from('empresas').update({ stone_conectado: true }).eq('id', eu.empresaId)
+      return json({ ok: true })
+    }
+
+    if (acao === 'stone_desconectar') {
+      const eu = await quemChamou(sb, sbUser)
+      if (!eu) return json({ error: 'Faça login de novo.' }, 401)
+      if (!['admin', 'super_admin'].includes(eu.perfil)) return json({ error: 'Só o dono da loja desconecta a Stone.' }, 403)
+      await sb.from('stone_contas').delete().eq('empresa_id', eu.empresaId)
+      await sb.from('empresas').update({ stone_conectado: false }).eq('id', eu.empresaId)
+      await sb.from('maquininhas').update({ ativa: false }).eq('empresa_id', eu.empresaId).eq('provedor', 'stone')
+      return json({ ok: true })
+    }
+
+    // Lê só o que a tela pode ver da conta (nunca a chave).
+    if (acao === 'stone_status') {
+      const eu = await quemChamou(sb, sbUser)
+      if (!eu) return json({ error: 'Faça login de novo.' }, 401)
+      const { data: c } = await sb.from('stone_contas')
+        .select('stonecode, fluxo, secret_key, secret_env, updated_at').eq('empresa_id', eu.empresaId).maybeSingle()
+      if (!c) return json({ conectado: false })
+      return json({
+        conectado: true, stonecode: c.stonecode, fluxo: c.fluxo, atualizado_em: c.updated_at,
+        chave_final: c.secret_key ? `…${String(c.secret_key).slice(-4)}` : (c.secret_env ? 'secret do servidor' : null),
+      })
+    }
+
+    if (acao === 'stone_terminal') {
+      const eu = await quemChamou(sb, sbUser)
+      if (!eu) return json({ error: 'Faça login de novo.' }, 401)
+      if (!['admin', 'super_admin'].includes(eu.perfil)) return json({ error: 'Só o dono da loja cadastra maquininha.' }, 403)
+      const serial = String(body.serial ?? '').trim().toUpperCase().replace(/\s+/g, '')
+      if (!/^[A-Z0-9-]{4,40}$/.test(serial)) return json({ error: 'Número de série inválido. Fica na etiqueta atrás da maquininha (S/N).' }, 400)
+      const { data: ja } = await sb.from('maquininhas')
+        .select('id, empresa_id').eq('provedor', 'stone').eq('terminal_id', serial).maybeSingle()
+      if (ja && ja.empresa_id !== eu.empresaId) return json({ error: 'Esta maquininha já está cadastrada em outra loja. Fale com o suporte FWC.' }, 409)
+      if (ja) {
+        await sb.from('maquininhas').update({ ativa: true, apelido: body.apelido || undefined }).eq('id', ja.id)
+      } else {
+        const { error } = await sb.from('maquininhas').insert({
+          empresa_id: eu.empresaId, provedor: 'stone', terminal_id: serial,
+          apelido: String(body.apelido ?? '').trim().slice(0, 30) || null, modo: 'PDV', ativa: true,
+        })
+        if (error) return json({ error: 'Não consegui cadastrar. Tente de novo.' }, 500)
+      }
+      return json({ ok: true })
+    }
 
     // ── Lista as maquininhas da conta MP da loja ────────────────────────────
     if (acao === 'terminais') {
@@ -114,8 +310,9 @@ Deno.serve(async (req) => {
       if (!eu) return json({ error: 'Faça login de novo.' }, 401)
       if (!['admin', 'super_admin'].includes(eu.perfil)) return json({ error: 'Só o dono da loja muda o modo da maquininha.' }, 403)
       const { data: maq } = await sb.from('maquininhas')
-        .select('id, terminal_id').eq('id', body.maquininha_id).eq('empresa_id', eu.empresaId).maybeSingle()
+        .select('id, terminal_id, provedor').eq('id', body.maquininha_id).eq('empresa_id', eu.empresaId).maybeSingle()
       if (!maq) return json({ error: 'Maquininha não encontrada.' }, 404)
+      if (maq.provedor === 'stone') return json({ error: 'A maquininha Stone não tem modo PDV: ela já recebe do sistema.' }, 400)
       const token = await tokenPoint(sb, eu.empresaId)
       if (!token) return json({ error: SEM_CONEXAO }, 400)
 
@@ -137,10 +334,38 @@ Deno.serve(async (req) => {
     // ── Conferir: pergunta pro MP como está ─────────────────────────────────
     if (acao === 'conferir') {
       const { data: cob } = await sbUser.from('comanda_pix_cobrancas')
-        .select('id, empresa_id, mp_order_id, status, canal').eq('id', body.cobranca_id).maybeSingle()
+        .select('id, empresa_id, mp_order_id, status, canal, provedor, pedido_externo_id, conferido_em, expira_em, status_detalhe')
+        .eq('id', body.cobranca_id).maybeSingle()
       if (!cob || cob.canal !== 'maquininha') return json({ error: 'Cobrança não encontrada.' }, 404)
       if (cob.status === 'pago') return json({ status: 'liquidado' })
+      if (cob.status === 'cancelado' || cob.status === 'expirado') {
+        return json({ status: cob.status, motivo: cob.provedor === 'stone' ? motivoStone(cob.status_detalhe) : motivoLegivel(cob.status_detalhe ?? '') })
+      }
       if (cob.status !== 'pendente') return json({ status: cob.status })
+
+      if (cob.provedor === 'stone') {
+        // Quem dá a baixa é o webhook. Aqui é só o cinto de segurança: a Stone
+        // limita consultas, então pergunto no máximo 1 vez por minuto por cobrança.
+        const ultima = cob.conferido_em ? new Date(cob.conferido_em).getTime() : 0
+        const venceu = cob.expira_em && new Date(cob.expira_em).getTime() < Date.now()
+        if (!venceu && Date.now() - ultima < 60_000) return json({ status: 'pendente' })
+        await sb.from('comanda_pix_cobrancas').update({ conferido_em: new Date().toISOString() }).eq('id', cob.id)
+        const conta = await contaStone(sb, cob.empresa_id)
+        if (!conta) return json({ error: SEM_STONE }, 400)
+        const res = await conferirPedido(sb, conta.sk, cob)
+        if (res.status === 'pendente' && venceu) {
+          // Passou do tempo sem ninguém pagar: tira da maquininha (limite de 30 abertos).
+          const f = await fecharPedido(conta.sk, cob.pedido_externo_id, 'canceled')
+          if (f.ok) {
+            await sb.from('comanda_pix_cobrancas').update({ status: 'expirado', status_detalhe: 'expired' })
+              .eq('id', cob.id).eq('status', 'pendente')
+            // Pode ter pago no último segundo: o webhook ainda dá baixa (stone_charge_paga
+            // registra pagamento em pedido cancelado).
+            return json({ status: 'expirado', motivo: motivoStone('expired') })
+          }
+        }
+        return json({ status: res.status === 'pago' ? 'pago' : res.status, motivo: res.status === 'pendente' ? null : motivoStone(res.detalhe) })
+      }
 
       const token = await tokenPoint(sb, cob.empresa_id)
       if (!token) return json({ error: SEM_CONEXAO }, 400)
@@ -153,10 +378,29 @@ Deno.serve(async (req) => {
     // ── Cancelar: tira a cobrança da maquininha ─────────────────────────────
     if (acao === 'cancelar') {
       const { data: cob } = await sbUser.from('comanda_pix_cobrancas')
-        .select('id, empresa_id, mp_order_id, status, canal').eq('id', body.cobranca_id).maybeSingle()
+        .select('id, empresa_id, mp_order_id, status, canal, provedor, pedido_externo_id').eq('id', body.cobranca_id).maybeSingle()
       if (!cob || cob.canal !== 'maquininha') return json({ error: 'Cobrança não encontrada.' }, 404)
       if (cob.status === 'pago') return json({ status: 'pago' })
       if (cob.status !== 'pendente') return json({ status: cob.status })
+
+      if (cob.provedor === 'stone') {
+        const conta = await contaStone(sb, cob.empresa_id)
+        if (!conta) return json({ error: SEM_STONE }, 400)
+        // Antes de abortar, vê se já pagaram (o webhook pode estar atrasado).
+        const antes = await conferirPedido(sb, conta.sk, cob)
+        if (antes.status === 'pago') return json({ status: 'pago' })
+        if (antes.status === 'cancelado') return json({ status: 'cancelado' })
+        const f = await fecharPedido(conta.sk, cob.pedido_externo_id, 'canceled')
+        if (!f.ok) {
+          console.error('[stone] cancelar:', f.status, JSON.stringify(f.body).slice(0, 300))
+          return json({ error: 'A Stone não deixou cancelar agora. Aperte o X vermelho na maquininha e tente de novo.' }, 400)
+        }
+        // Se pagaram no exato segundo, o webhook ainda registra o dinheiro.
+        await sb.from('comanda_pix_cobrancas')
+          .update({ status: 'cancelado', status_detalhe: 'canceled_by_api' })
+          .eq('id', cob.id).eq('status', 'pendente')
+        return json({ status: 'cancelado' })
+      }
 
       const token = await tokenPoint(sb, cob.empresa_id)
       if (token) {
@@ -202,8 +446,12 @@ Deno.serve(async (req) => {
       if (!['aberta', 'aguardando_conferencia'].includes(com.status)) return json({ error: 'Esta conta já foi fechada.' }, 400)
 
       const { data: maq } = await sbUser.from('maquininhas')
-        .select('id, terminal_id, apelido, ativa, modo').eq('id', body.maquininha_id).maybeSingle()
+        .select('id, terminal_id, apelido, ativa, modo, provedor').eq('id', body.maquininha_id).maybeSingle()
       if (!maq || !maq.ativa) return json({ error: 'Escolha uma maquininha ativa.' }, 400)
+
+      if (maq.provedor === 'stone') {
+        return await criarNaStone(sb, body, com, maq, aplicarTaxa)
+      }
 
       const token = await tokenPoint(sb, com.empresa_id)
       if (!token) return json({ error: SEM_CONEXAO }, 400)
@@ -224,28 +472,9 @@ Deno.serve(async (req) => {
         }
       }
 
-      const { total, empresaNome } = await valorDaComanda(sb, comandaId, com.empresa_id, aplicarTaxa)
-      if (!(total > 0)) return json({ error: 'A conta está zerada.' }, 400)
-
-      // O que já está aberto ou pago nesta mesa (PIX e maquininha somam juntos).
-      const { data: jaTem } = await sb.from('comanda_pix_cobrancas')
-        .select('valor').eq('comanda_id', comandaId).in('status', ['pendente', 'pago'])
-      const jaCobrado = (jaTem ?? []).reduce((s: number, c: { valor: number }) => s + Number(c.valor ?? 0), 0)
-
-      const pedido = Number(body.valor ?? 0)
-      const valorCobrar = Math.round((pedido > 0 ? pedido : total - jaCobrado) * 100) / 100
-      if (valorCobrar <= 0) return json({ error: 'Esta mesa já tem cobrança cobrindo a conta inteira.' }, 400)
-      if (jaCobrado + valorCobrar > total + 0.05) {
-        return json({
-          error: `Passa do total: a conta é ${total.toFixed(2)} e já tem ${jaCobrado.toFixed(2)} cobrado. Cabe no máximo ${(total - jaCobrado).toFixed(2)}.`,
-        }, 400)
-      }
-
-      let rotulo = 'Conta'
-      if (com.mesa_id) {
-        const { data: mesa } = await sb.from('mesas').select('numero').eq('id', com.mesa_id).maybeSingle()
-        if (mesa?.numero != null) rotulo = `Mesa ${mesa.numero}`
-      }
+      const q = await quantoCobrar(sb, body, com, aplicarTaxa)
+      if ('erro' in q) return json({ error: q.erro }, 400)
+      const { total, empresaNome, valorCobrar, rotulo } = q
 
       const cobrancaId = crypto.randomUUID()
       const tipo = body.tipo === 'debito' ? 'debit_card' : body.tipo === 'credito' ? 'credit_card' : null

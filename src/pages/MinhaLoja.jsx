@@ -5,13 +5,14 @@ import { supabase } from '../lib/supabaseClient'
 import { FORMAS_PAGAMENTO, FORMAS_CARTAO, ICONE_PAGAMENTO, formasAtivas } from '../lib/constants'
 import { gerarSlug, erroDoSlug } from '../lib/slugLoja'
 import CardMaquininha from '../components/CardMaquininha'
+import CardMaquininhaStone from '../components/CardMaquininhaStone'
 
 // "2,5" → 2.5, e nunca fora de 0–100 (taxa de maquineta não passa disso).
 const pctNum = (s) => Math.min(100, Math.max(0, Number(String(s ?? '').replace(',', '.')) || 0))
 import '../components/Page.css'
 
 export default function MinhaLoja({ secao = 'loja' }) {
-  const { empresa, refreshProfile } = useAuth()
+  const { empresa, profile, refreshProfile } = useAuth()
   // Seções dobradas na tela Pagamento (13/11/2026): eram cinco blocos grandes
   // abertos, um embaixo do outro. Mesmo padrão do WhatsApp — só uma aberta por
   // vez; o conteúdo continua montado, então o que foi digitado não se perde.
@@ -1235,6 +1236,9 @@ export default function MinhaLoja({ secao = 'loja' }) {
 
         <CardMaquininha empresa={empresa} refreshProfile={refreshProfile}
           fechada={secaoPag !== 'maquininha'} onAlternar={() => alternarSecaoPag('maquininha')} />
+
+        <CardMaquininhaStone empresa={empresa} perfil={profile?.perfil} refreshProfile={refreshProfile}
+          fechada={secaoPag !== 'stone'} onAlternar={() => alternarSecaoPag('stone')} />
 
         <div className={'card sec-dobravel' + (secaoPag === 'pixmanual' ? '' : ' sec-fechada')} style={{ marginBottom: 16 }}>
           <h2 onClick={() => alternarSecaoPag('pixmanual')} style={{ fontSize: 16, fontWeight: 700, marginBottom: 4, marginTop: 0 }}>Pagamento PIX (chave manual)</h2>
