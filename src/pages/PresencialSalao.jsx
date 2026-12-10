@@ -488,7 +488,7 @@ export default function PresencialSalao() {
       // aparecer pro atendente ("PIX 1 pago, falta o outro") -- senao ele nao
       // sabe o que ainda tem pra receber.
       supabase.from('comanda_pix_cobrancas')
-        .select('id, comanda_id, valor, qr_code, qr_base64, expira_em, status, parte, canal, forma, maquininha_id')
+        .select('id, comanda_id, valor, qr_code, qr_base64, expira_em, status, parte, canal, forma, maquininha_id, provedor')
         .eq('empresa_id', empresaId).in('status', ['pendente', 'pago']),
     ])
     // Sai do "Carregando salão..." mesmo quando a leitura for descartada abaixo:
@@ -2637,7 +2637,11 @@ export default function PresencialSalao() {
       // Recarrega ANTES de abrir: o QR/aviso em tela cheia se fecha sozinho quando
       // a cobrança não está na lista da mesa, e ela só entra na lista aqui.
       await loadMesas()
-      setPixAmpliado({ ...data, canal: 'maquininha' })
+      // Na Stone (modo Listado) o garçom escolhe o pedido na lista da maquininha,
+      // e ele aparece lá com este nome — o mesmo que a função mandou pra Stone.
+      const mesaDaConta = mesas.find(m => m.id === comandaSel.mesa_id)
+      const rotulo = mesaDaConta?.numero != null ? `Mesa ${mesaDaConta.numero}` : 'Conta'
+      setPixAmpliado({ ...data, canal: 'maquininha', rotulo })
     } catch {
       setPixMsg('⚠️ Não consegui mandar pra maquininha. Tente de novo.')
     } finally {
@@ -3514,7 +3518,9 @@ export default function PresencialSalao() {
                       💳 {fmt(Number(cob.valor))} esperando na maquininha{maq?.apelido ? ` "${maq.apelido}"` : ''}
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.4, marginTop: 2 }}>
-                      O cliente passa o cartão (ou paga o QR) na própria maquininha. Quando aprovar, a conta fecha sozinha e a mesa fica livre.
+                      {cob.provedor === 'stone'
+                        ? <>Na maquininha Stone, abra a lista de pedidos e escolha <strong>{(() => { const m = mesas.find(x => x.id === comandaSel?.mesa_id); return m?.numero != null ? `Mesa ${m.numero}` : 'Conta' })()}</strong>. Dá pra dividir em mais de um cartão. Quando fechar o total, a mesa fica livre sozinha.</>
+                        : 'O cliente passa o cartão (ou paga o QR) na própria maquininha. Quando aprovar, a conta fecha sozinha e a mesa fica livre.'}
                     </div>
                     <button type="button" onClick={() => cancelarPixOnline(cob.id)}
                       style={{ marginTop: 7, fontSize: 12, fontWeight: 700, padding: '5px 12px', borderRadius: 999, cursor: 'pointer',
@@ -5175,10 +5181,17 @@ export default function PresencialSalao() {
             <div style={{ fontSize: 26, fontWeight: 900, color: 'var(--primary)', margin: '6px 0 2px' }}>
               {fmt(Number(pixAmpliado.valor))}
             </div>
+            {pixAmpliado.provedor === 'stone' ? (
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+              Na maquininha Stone, abra a <strong>lista de pedidos</strong> e escolha <strong>{pixAmpliado.rotulo || 'a mesa'}</strong>.
+              O cliente paga ali, até em mais de um cartão. Quando fechar o total, a conta fecha sozinha.
+            </div>
+            ) : (
             <div style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.45 }}>
               Leve a maquininha{pixAmpliado.maquininha && !/^[A-Z_]+__/.test(pixAmpliado.maquininha) ? ` "${pixAmpliado.maquininha}"` : ''} até o cliente.
               Ele escolhe débito, crédito ou QR e paga ali. Quando aprovar, a conta fecha sozinha.
             </div>
+            )}
             <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 10, lineHeight: 1.45 }}>
               Pode fechar esta tela e continuar trabalhando: a cobrança fica na mesa.
             </div>
