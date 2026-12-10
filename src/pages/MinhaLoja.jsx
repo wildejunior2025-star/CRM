@@ -6,6 +6,7 @@ import { FORMAS_PAGAMENTO, FORMAS_CARTAO, ICONE_PAGAMENTO, formasAtivas } from '
 import { gerarSlug, erroDoSlug } from '../lib/slugLoja'
 import CardMaquininha from '../components/CardMaquininha'
 import CardMaquininhaStone from '../components/CardMaquininhaStone'
+import CardPixItau from '../components/CardPixItau'
 
 // "2,5" → 2.5, e nunca fora de 0–100 (taxa de maquineta não passa disso).
 const pctNum = (s) => Math.min(100, Math.max(0, Number(String(s ?? '').replace(',', '.')) || 0))
@@ -1239,6 +1240,9 @@ export default function MinhaLoja({ secao = 'loja' }) {
 
         <CardMaquininhaStone empresa={empresa} perfil={profile?.perfil} refreshProfile={refreshProfile}
           fechada={secaoPag !== 'stone'} onAlternar={() => alternarSecaoPag('stone')} />
+
+        <CardPixItau empresa={empresa} perfil={profile?.perfil} refreshProfile={refreshProfile}
+          fechada={secaoPag !== 'itau'} onAlternar={() => alternarSecaoPag('itau')} />
 
         <div className={'card sec-dobravel' + (secaoPag === 'pixmanual' ? '' : ' sec-fechada')} style={{ marginBottom: 16 }}>
           <h2 onClick={() => alternarSecaoPag('pixmanual')} style={{ fontSize: 16, fontWeight: 700, marginBottom: 4, marginTop: 0 }}>Pagamento PIX (chave manual)</h2>
