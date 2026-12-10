@@ -125,6 +125,15 @@ Deno.serve(async (req) => {
         if (p.status === "pronto" && p.origem !== "balcao") continue   // delivery 'pronto' ainda nao saiu
         if (formasPermitidas(p, marcados)) cand.push({ tipo: "pedido", id: p.id, rotulo: p.origem ?? "pedido" })
       }
+      // Quem PEDIU CPF/CNPJ na nota (mig 0480) recebe a nota mesmo pagando numa
+      // forma que a loja não emite sozinha (dinheiro, por exemplo).
+      const { data: pediram } = await sb.from("pedidos_delivery")
+        .select("id, origem")
+        .eq("empresa_id", loja.empresa_id).eq("status", "entregue").not("documento_nota", "is", null)
+        .gte("updated_at", desde).lte("updated_at", ate).order("updated_at", { ascending: true }).limit(100)
+      for (const p of pediram ?? []) {
+        if (!cand.some((c) => c.id === p.id)) cand.push({ tipo: "pedido", id: p.id, rotulo: p.origem ?? "pedido" })
+      }
       if (!cand.length) continue
 
       // Quem ja tem nota (autorizada ou em andamento) fica de fora.

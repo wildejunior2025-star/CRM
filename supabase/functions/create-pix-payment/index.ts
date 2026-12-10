@@ -396,6 +396,9 @@ Deno.serve(async (req) => {
         endereco_lat:          pedido.endereco_lat ?? null,
         endereco_lng:          pedido.endereco_lng ?? null,
         observacoes:           pedido.observacoes ?? null,
+        // CPF/CNPJ que o cliente pediu na nota (mig 0480). Número torto vira nulo
+        // pra nunca travar um PIX por causa da nota.
+        documento_nota:        /^(\d{11}|\d{14})$/.test(String(pedido.documento_nota ?? "")) ? String(pedido.documento_nota) : null,
         // Pedido agendado (mig 0222): o PIX é pago agora, a comida sai na hora
         // combinada. Sem isso o agendamento se perdia justamente em quem já pagou.
         agendado_para:         pedido.agendado_para ?? null,

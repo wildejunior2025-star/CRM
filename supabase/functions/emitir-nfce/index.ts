@@ -468,6 +468,37 @@ async function emitirAvulsa(sb: any, req: Request, body: any) {
   return emitir(sb, "", body?.cpf, undefined, { ped, userId: u.user.id, itens })
 }
 
+// Só aceita número que vem logo depois de "CNPJ" ou "CPF" e com dígito
+// verificador certo — telefone ou chave Pix solta no texto não vira documento.
+function documentoNaObservacao(obs: unknown): string | null {
+  const texto = String(obs ?? "")
+  const achados = [
+    ...texto.matchAll(/cnpj\D{0,12}?(\d{2}\.?\d{3}\.?\d{3}\s?\/?\s?\d{4}\s?-?\s?\d{2})(?!\d)/gi),
+    ...texto.matchAll(/cpf\D{0,12}?(\d{3}\.?\d{3}\.?\d{3}\s?-?\s?\d{2})(?!\d)/gi),
+  ]
+  for (const m of achados) {
+    const d = m[1].replace(/\D/g, "")
+    if (digitosConferem(d)) return d
+  }
+  return null
+}
+
+function digitosConferem(d: string): boolean {
+  if (/^(\d)\1+$/.test(d)) return false
+  const dv = (base: string, maiorPeso: number) => {
+    let soma = 0, peso = 2
+    for (let i = base.length - 1; i >= 0; i--) {
+      soma += Number(base[i]) * peso
+      peso = peso === maiorPeso ? 2 : peso + 1
+    }
+    const r = soma % 11
+    return r < 2 ? 0 : 11 - r
+  }
+  const maior = d.length === 14 ? 9 : 11
+  const n = d.length - 2
+  return dv(d.slice(0, n), maior) === Number(d[n]) && dv(d.slice(0, n + 1), maior) === Number(d[n + 1])
+}
+
 async function emitir(sb: any, pedidoId: string, cpf?: string, comandaId?: string,
                       avulsa?: { ped: any; userId: string; itens: unknown[] }) {
   if (!pedidoId && !comandaId && !avulsa) return { ok: false, error: "pedido_id ou comanda_id obrigatório" }
@@ -673,7 +704,14 @@ async function emitir(sb: any, pedidoId: string, cpf?: string, comandaId?: strin
     })
   }
 
-  const ref = avulsa ? `nfce-avulsa-${ped.id}` : `nfce-${comandaId ?? pedidoId}`
+  let ref = avulsa ? `nfce-avulsa-${ped.id}` : `nfce-${comandaId ?? pedidoId}`
+  // Venda cuja nota foi cancelada (saiu sem o CNPJ, por exemplo): a referência
+  // antiga fica presa à cancelada no emissor, então a nova ganha sufixo.
+  if (!avulsa) {
+    const { count } = await sb.from("nfce_notas").select("id", { count: "exact", head: true })
+      .eq(comandaId ? "comanda_id" : "pedido_id", comandaId ?? pedidoId).eq("status", "cancelada")
+    if (count) ref = `${ref}-r${count}`
+  }
   const nfce: Record<string, unknown> = {
     cnpj_emitente: cnpj,
     data_emissao: agoraBrasil(),
@@ -698,18 +736,31 @@ async function emitir(sb: any, pedidoId: string, cpf?: string, comandaId?: strin
   // CPF/CNPJ DO CADASTRO (03/12/2026, CDBom — igreja que compra no CNPJ): sem documento
   // digitado na hora, vale o do cliente ligado à venda. Assim a nota automática também
   // sai no CNPJ de quem tem cadastro, sem ninguém correr pra digitar.
+  // Primeiro o que foi digitado na hora; depois o que o cliente pediu ao fechar
+  // ESTE pedido (mig 0480); só então o cadastro.
   let docVenda = cpf
+  if (!soDigitos(docVenda) && ped.documento_nota) docVenda = ped.documento_nota
   if (!soDigitos(docVenda) && ped.cliente_id) {
     const { data: cli } = await sb.from("clientes").select("cnpj_cpf").eq("id", ped.cliente_id).eq("empresa_id", ped.empresa_id).maybeSingle()
     const d = soDigitos(cli?.cnpj_cpf)
     if (d.length === 11 || d.length === 14) docVenda = d
+  }
+  // Cliente do site escreve o CNPJ na OBSERVAÇÃO (CDBom #2179, 10/12/2026: a
+  // nota automática saiu sem). Sem documento digitado nem no cadastro, vale esse.
+  let docDaObs = false
+  if (!soDigitos(docVenda)) {
+    const d = documentoNaObservacao(ped.observacoes)
+    if (d) { docVenda = d; docDaObs = true }
   }
   const cpfLimpo = soDigitos(docVenda)
   // 11 digitos = CPF, 14 = CNPJ (empresa que pede a nota no CNPJ dela).
   if (cpfLimpo.length === 11 || cpfLimpo.length === 14) {
     if (cpfLimpo.length === 11) nfce.cpf_destinatario = cpfLimpo
     else nfce.cnpj_destinatario = cpfLimpo
-    if (ped.cliente_nome && ped.cliente_nome !== "Cliente iFood") nfce.nome_destinatario = ped.cliente_nome
+    if (ped.cliente_nome && ped.cliente_nome !== "Cliente iFood"
+        && !((docDaObs || ped.documento_nota) && cpfLimpo.length === 14)) {
+      nfce.nome_destinatario = ped.cliente_nome
+    }
   }
 
   // grava rascunho antes de enviar (rastro mesmo se cair)

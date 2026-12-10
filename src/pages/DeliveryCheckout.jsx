@@ -15,6 +15,7 @@ import { diasParaAgendar, paraISO, rotuloAgendado } from '../lib/agendamento'
 import CalendarioEncomenda from '../components/CalendarioEncomenda'
 import 'leaflet/dist/leaflet.css'
 import './DeliveryCheckout.css'
+import { documentoValido } from '../lib/documento'
 
 // Cliente lembrado no aparelho (Opção A — login sem senha)
 const LS_CLIENTE = 'lojaonline_cliente'
@@ -925,6 +926,16 @@ export default function DeliveryCheckout() {
   const [lojaEndereco, setLojaEndereco] = useState(null)
   const [errors, setErrors]     = useState({})
   const [enviando, setEnviando] = useState(false)
+  // CPF/CNPJ na nota (mig 0480): só aparece em loja que emite NFC-e.
+  const [emiteNota, setEmiteNota] = useState(false)
+  const [querNota, setQuerNota]   = useState(false)
+  const [documento, setDocumento] = useState('')
+  useEffect(() => {
+    if (!state?.empresaId) return
+    supabase.rpc('loja_emite_nota', { p_empresa: state.empresaId })
+      .then(({ data }) => setEmiteNota(data === true))
+  }, [state?.empresaId])
+  const documentoNota = emiteNota && querNota ? documento.replace(/\D/g, '') : ''
   // Trava síncrona do envio. O `enviando` só liga depois de uma consulta
   // (itensForaDoHorario), e o navegador do Instagram chegou a disparar o submit
   // duas vezes no mesmo toque: os dois passavam e o pedido entrava em dobro
@@ -2132,6 +2143,9 @@ export default function DeliveryCheckout() {
     const e = {}
     if (!form.nome.trim()) e.nome = 'Nome obrigatório'
     if (form.telefone.replace(/\D/g, '').length < 10) e.telefone = 'Telefone inválido'
+    if (emiteNota && querNota && !documentoValido(documento)) {
+      e.documento = 'Confira o CPF (11 números) ou CNPJ (14 números), ou marque "Não"'
+    }
     if (tipo === 'entrega') {
       if (!form.rua.trim()) e.rua = 'Rua obrigatória'
       if (!form.numero.trim()) e.numero = 'Número obrigatório'
@@ -2156,7 +2170,7 @@ export default function DeliveryCheckout() {
     0: ['telefone', 'nome'],
     1: ['rua', 'estado', 'cidade', 'bairro'],
     3: ['numero'],
-    4: ['troco', 'divisao'],
+    4: ['troco', 'divisao', 'documento'],
   }
   function passoDoErro(errs) {
     for (const p of SEQ_PASSOS) {
@@ -2506,6 +2520,7 @@ export default function DeliveryCheckout() {
         endereco_lat:         tipo === 'entrega' ? (coordCliente?.lat ?? null) : null,
         endereco_lng:         tipo === 'entrega' ? (coordCliente?.lng ?? null) : null,
         observacoes:  obsPedido,
+        documento_nota: documentoNota || null,
         // Hora combinada. No PIX o cliente paga AGORA e a comida sai na hora
         // marcada — quem agenda já garantiu o lugar dele.
         agendado_para: agendadoPara,
@@ -2571,6 +2586,7 @@ export default function DeliveryCheckout() {
         pagamentos: pagamentosPedido,
         troco_para: trocoPara,
         observacoes: obsPedido,
+        ...(documentoNota ? { documento_nota: documentoNota } : {}),
         agendado_para: agendadoPara,
         agendado_ate: agendadoAte,
         acrescimo: acrescimoPagamento,
@@ -3497,6 +3513,34 @@ export default function DeliveryCheckout() {
                   onChange={e => set('observacoes', e.target.value)}
                 />
               </section>
+
+              {emiteNota && (
+                <section className="dco-section" data-p="4">
+                  <h2 className="dco-section-title">Quer CPF ou CNPJ na nota fiscal?</h2>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    {[[false, 'Não'], [true, 'Sim']].map(([valor, rotulo]) => (
+                      <button key={rotulo} type="button" aria-pressed={querNota === valor}
+                        onClick={() => { setQuerNota(valor); setErrors(prev => ({ ...prev, documento: undefined })) }}
+                        style={{
+                          flex: 1, padding: '11px 0', borderRadius: 10, cursor: 'pointer', fontWeight: 700,
+                          border: querNota === valor ? '2px solid #7c3aed' : '1px solid rgba(128,128,128,.4)',
+                          background: querNota === valor ? 'rgba(124,58,237,.1)' : 'transparent',
+                          color: 'inherit', fontSize: 14,
+                        }}>{rotulo}</button>
+                    ))}
+                  </div>
+                  {querNota && (
+                    <div data-field-error={errors.documento ? true : undefined} style={{ marginTop: 10 }}>
+                      <input className="dco-input" inputMode="numeric" placeholder="Digite o CPF ou CNPJ"
+                        aria-label="CPF ou CNPJ na nota" value={documento} maxLength={18}
+                        onChange={e => { setDocumento(e.target.value); setErrors(prev => ({ ...prev, documento: undefined })) }} />
+                      {errors.documento && (
+                        <p style={{ color: '#dc2626', fontSize: 12.5, margin: '6px 0 0' }}>{errors.documento}</p>
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
             </div>
 
             <div className="dco-col-aside" data-p="5">
