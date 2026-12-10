@@ -1,0 +1,60 @@
+# PONTE ITAÚ (Fly.io, app fwc-itau-ponte) — Pix Itaú, programa Conectados.
+#
+# O Itaú só fala com quem confere o certificado dele (mTLS). O Supabase não
+# confere certificado de quem chama, então o Itaú bate AQUI. A ponte:
+#   1. exige o certificado do cliente e confere contra a CA da pasta ca/;
+#   2. repassa o aviso pra edge function, com a senha da ponte (PONTE_SEGREDO)
+#      e o ambiente (pelo endereço: itau-homolog = testes, itau = valendo);
+#   3. devolve a resposta da função ao Itaú.
+#
+# CAs (só a parte PÚBLICA, nenhuma chave aqui):
+#   ca/homologacao.pem → CA de TESTE da FWC (+ a do Itaú quando chegar)
+#   ca/producao.pem    → "cadeado sem chave" até chegar a CA do Itaú: ninguém passa.
+#
+# Fly faz só repasse de TCP (sem abrir o TLS): o certificado do Itaú chega
+# intacto. O certificado do servidor é Let's Encrypt (o Itaú aceita).
+
+{
+	email contato@fwcinter.com
+}
+
+(repassar) {
+	request_body {
+		max_size 64KB
+	}
+	handle /consentimento {
+		rewrite * /functions/v1/itau-consentimento
+		reverse_proxy https://ycytrsqdvrviihkqfvno.supabase.co {
+			header_up x-ponte-segredo {$PONTE_SEGREDO}
+			header_up x-itau-ambiente {args[0]}
+			header_up -Authorization
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 4s
+			}
+		}
+	}
+	handle {
+		respond "nao encontrado" 404
+	}
+}
+
+itau-homolog.fwcinter.com {
+	tls {
+		client_auth {
+			mode require_and_verify
+			trust_pool file /etc/caddy/ca/homologacao.pem
+		}
+	}
+	import repassar homologacao
+}
+
+itau.fwcinter.com {
+	tls {
+		client_auth {
+			mode require_and_verify
+			trust_pool file /etc/caddy/ca/producao.pem
+		}
+	}
+	import repassar producao
+}
