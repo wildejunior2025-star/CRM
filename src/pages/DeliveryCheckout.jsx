@@ -2166,6 +2166,12 @@ export default function DeliveryCheckout() {
   }
 
   function proximoPasso() {
+    // Pergunta do WhatsApp aberta: responde antes de andar, senão o "Finalizar"
+    // devolve a pessoa pra cá e ela fica em círculo.
+    if (passo === 0 && telDuvida) {
+      document.querySelector('[data-tel-duvida]')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      return
+    }
     const errs = validate()
     const meus = (CAMPOS_PASSO[passo] ?? []).filter(k => errs[k])
     if (meus.length > 0) {
@@ -2362,10 +2368,14 @@ export default function DeliveryCheckout() {
     // Zebu, 07-08/12/2026: o link do robô leva o telefone de quem conversou
     // (?t=). A loja encaminhou esse mesmo link a 338 pessoas e todas pediram com
     // o número de uma só, que passou a receber os avisos dos pedidos dos outros.
-    // Número que veio do link e que a pessoa não digitou sempre pergunta antes.
+    // Número que veio do link e que a pessoa não digitou pergunta antes — mas só
+    // se ele NÃO tem cadastro na loja. Cliente já conhecido passa direto: quando a
+    // pergunta valia pra todos, o cliente antigo voltava pro começo e não fechava
+    // (Solar Gesso, 10/12). Link encaminhado de quem tem cadastro cai no
+    // nomeDiferente, que continua valendo.
     const telTela = form.telefone.replace(/\D/g, '')
     const telLink = String(state?.telefone ?? '').replace(/\D/g, '')
-    const veioDoLink = telLink.length >= 10 && telTela === telLink && !telConfirmadoRef.current
+    const veioDoLink = !nomeCadastro && telLink.length >= 10 && telTela === telLink && !telConfirmadoRef.current
     const nomeDiferente = nomeCadastro && !telConfirmadoRef.current
         && primeiroNome(form.nome) && primeiroNome(form.nome) !== primeiroNome(nomeCadastro)
     if (nomeDiferente || veioDoLink) {
