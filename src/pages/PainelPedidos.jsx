@@ -10397,7 +10397,7 @@ export default function PainelPedidos() {
       const comecouEm = Date.now()
       const { data } = await supabase
         .from('comandas')
-        .select('id, numero_mesa, tipo, nome_cliente, created_at, status, fechamento_pendente, preconta_pedida_em, fechada_por, comanda_itens(id, nome, quantidade, preco_unitario, status, observacao, setor, isento_taxa), comanda_adiantamentos(id, valor, forma, quem)')
+        .select('id, numero_mesa, tipo, nome_cliente, created_at, status, fechamento_pendente, preconta_pedida_em, preconta_sem_taxa, fechada_por, comanda_itens(id, nome, quantidade, preco_unitario, status, observacao, setor, isento_taxa), comanda_adiantamentos(id, valor, forma, quem)')
         .eq('empresa_id', empresa.id)
         .in('status', ['aberta', 'aguardando_conferencia'])
         .order('numero_mesa')
@@ -10721,7 +10721,8 @@ export default function PainelPedidos() {
     if (!itens.length) return true   // nada a imprimir: não é falha
     const subtotal = itens.reduce((s, it) => s + Number(it.preco_unitario ?? 0) * Number(it.quantidade ?? 1), 0)
     const pct = Number(empresa?.taxa_servico_pct ?? 0)
-    const taxa = calcularTaxa(itens, pct, true)
+    // Quem pediu a conta desmarcou a taxa de serviço (mig 0481): sai sem ela.
+    const taxa = c.preconta_sem_taxa ? 0 : calcularTaxa(itens, pct, true)
     // O que a mesa já pagou adiantado (mig 0286): sai no papel como "FALTA",
     // senão o cliente lê o total e acha que está sendo cobrado de novo.
     const adiants = Array.isArray(c.comanda_adiantamentos) ? c.comanda_adiantamentos : []

@@ -2226,7 +2226,9 @@ export default function PresencialSalao() {
     // celular do balcão com a térmica, ou o PC com o app FWC. Ele só vai buscar.
     const { error } = await supabase
       .from('comandas')
-      .update({ preconta_pedida_em: new Date().toISOString() })
+      // A estação refaz a conta com os dados do banco: sem esta marca ela sempre
+      // somava a taxa, mesmo com a caixinha desmarcada aqui (Saidera, 11/12).
+      .update({ preconta_pedida_em: new Date().toISOString(), preconta_sem_taxa: !aplicarTaxa })
       .eq('id', comandaSel.id)
     setPreContaMsg(error
       ? '⚠️ Não consegui pedir a pré-conta. Tente de novo.'
@@ -5038,11 +5040,17 @@ export default function PresencialSalao() {
                   style={{ flex: 1, padding: '10px 0', borderRadius: 10, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text)', cursor: 'pointer', fontWeight: 700 }}>
                   Voltar
                 </button>
-                <button type="button" onClick={imprimirConta} title="Imprimir conta"
+                {/* Pré-conta (sem forma de pagamento), com ou sem a taxa conforme a
+                    caixinha lá em cima. Antes chamava imprimirConta direto: no celular
+                    não achava impressora e não pedia pra estação — nada saía. */}
+                <button type="button" onClick={() => imprimirPreConta()} title="Imprimir a conta pra mesa conferir"
                   style={{ flex: 1, padding: '10px 0', borderRadius: 10, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text)', cursor: 'pointer', fontWeight: 700 }}>
                   🖨️ Conta
                 </button>
               </div>
+              {preContaMsg && (
+                <div style={{ fontSize: 12.5, color: 'var(--text-muted)', textAlign: 'center' }}>{preContaMsg}</div>
+              )}
               <button type="button" onClick={confirmarFechamento} disabled={salvando || !podeReceber}
                 className="btn btn-primary" style={{ width: '100%', marginTop: 0, opacity: (salvando || !podeReceber) ? 0.5 : 1 }}>
                 {salvando ? 'Fechando...'
