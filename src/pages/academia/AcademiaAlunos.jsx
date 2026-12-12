@@ -29,7 +29,13 @@ const digitosDoFim = t => String(t || '').replace(/\D/g, '').slice(-8)
 const semAcento = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 export default function AcademiaAlunos() {
-  const { empresa } = useAuth()
+  const { empresa, profile } = useAuth()
+  // Os numerinhos dos filtros (Todos 503, Em dia 324...) contam o tamanho da
+  // academia, e o tamanho da academia conta quanto o dono ganha. Ele pediu em
+  // 12/12/2026 pra recepcao nao ver isso. A chave e a mesma do caixa
+  // (profiles.ver_financeiro): quem ja nao pode ver dinheiro tambem nao ve as
+  // contas de alunos. O filtro continua funcionando igual, so sem o numero.
+  const verNumeros = profile?.ver_financeiro !== false
   const [alunos, setAlunos] = useState([])
   const [carregando, setCarregando] = useState(true)
   const [busca, setBusca] = useState('')
@@ -218,7 +224,7 @@ export default function AcademiaAlunos() {
             <button key={f.id} type="button"
               className={`ac-filtro${filtro === f.id ? ' ativo' : ''}${f.id === 'vencidos' && contas.vencidos ? ' alerta' : ''}`}
               onClick={() => setFiltro(f.id)}>
-              {f.nome}{contas[f.id] !== undefined && <b> {contas[f.id]}</b>}
+              {f.nome}{verNumeros && contas[f.id] !== undefined && <b> {contas[f.id]}</b>}
             </button>
           ))}
         </div>
@@ -292,7 +298,7 @@ export default function AcademiaAlunos() {
       )}
       {semRosto > 0 && filtro !== 'semrosto' && (
         <p className="ac-muted" style={{ marginTop: 10 }}>
-          {semRosto} aluno{semRosto > 1 ? 's' : ''} sem rosto cadastrado — a recepção não reconhece esse pessoal ainda.
+          {verNumeros ? `${semRosto} aluno${semRosto > 1 ? 's' : ''}` : 'Tem aluno'} sem rosto cadastrado — a recepção não reconhece esse pessoal ainda.
         </p>
       )}
     </div>
