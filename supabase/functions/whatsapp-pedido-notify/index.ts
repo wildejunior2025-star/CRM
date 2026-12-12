@@ -109,11 +109,15 @@ serve(async (req) => {
 
     const { data: pedido } = await supabase
       .from("pedidos_delivery")
-      .select("numero_pedido, cliente_telefone, empresa_id, codigo_entrega, tipo_entrega, motivo_cancelamento, agendado_para, agendado_ate")
+      .select("status, numero_pedido, cliente_telefone, empresa_id, codigo_entrega, tipo_entrega, motivo_cancelamento, agendado_para, agendado_ate")
       .eq("id", pedido_id)
       .single()
 
     if (!pedido?.cliente_telefone) return new Response("ok")
+
+    // Só avisa "cancelado" de pedido que está cancelado mesmo: tela antiga avisava
+    // depois de o servidor ter mantido o pedido pago de pé.
+    if (novo_status === "cancelado" && pedido.status !== "cancelado") return new Response("ok")
 
     // Trava de duplicata: o mesmo pedido+status só avisa UMA vez. Duas gravações
     // quase simultâneas (painel + sincronismo do iFood, por exemplo) disparavam o

@@ -141,6 +141,9 @@ function tocarSom() {
   }
 }
 
+// Pedido já pago não é cancelado pelo relógio: espera a loja aceitar ou recusar.
+const pagoOnline = (p) => p?.pix_status === 'pago' || p?.mp_payment_status === 'approved'
+
 function getTempoRestante(createdAt, aguardandoDesde) {
   const ref = aguardandoDesde ?? createdAt
   const elapsed = Date.now() - new Date(ref).getTime()
@@ -334,7 +337,10 @@ function CardPedido({ pedido, onAtualizarStatus, onCancelar, onImprimirPedido, o
         </div>
       </div>
 
-      {pedido.status === 'aguardando' && (
+      {pedido.status === 'aguardando' && pagoOnline(pedido) && (
+        <div style={{ margin: '6px 0', fontWeight: 700, color: '#16a34a' }}>✅ PIX pago — aceite ou recuse o pedido</div>
+      )}
+      {pedido.status === 'aguardando' && !pagoOnline(pedido) && (
         <TimerRegressivo
           createdAt={pedido.created_at}
           aguardandoDesde={pedido.aguardando_desde}
@@ -1304,6 +1310,7 @@ export default function PedidosDelivery() {
 
   async function handleExpirado(id) {
     const pedido = pedidos.find(p => p.id === id)
+    if (pagoOnline(pedido)) return
 
     if (pedido?.mp_payment_id) {
       const { data: { session } } = await supabase.auth.getSession()

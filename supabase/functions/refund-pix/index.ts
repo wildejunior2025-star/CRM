@@ -93,13 +93,22 @@ Deno.serve(async (req) => {
     // Busca o pedido para pegar o mp_payment_id
     const { data: pedido, error: fetchErr } = await supabase
       .from('pedidos_delivery')
-      .select('id, empresa_id, mp_payment_id, mp_payment_status, status')
+      .select('id, empresa_id, mp_payment_id, mp_payment_status, pix_status, status')
       .eq('id', order_id)
       .single()
 
     if (fetchErr || !pedido) {
       return new Response(JSON.stringify({ error: 'Pedido não encontrado' }), {
         status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    // Pedido pago NÃO é cancelado pelo relógio (12/12/2026): só a loja recusando.
+    // A trava fica aqui pra valer também em tela que ainda roda a versão antiga.
+    if (!parcial && motivo === 'Tempo de aceite esgotado'
+        && (pedido.mp_payment_status === 'approved' || pedido.pix_status === 'pago')) {
+      return new Response(JSON.stringify({ ok: false, mantido: true }), {
+        headers: { ...CORS, 'Content-Type': 'application/json' },
       })
     }
 

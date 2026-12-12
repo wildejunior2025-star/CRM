@@ -78,7 +78,11 @@ const STATUS_FINALIZADOS = new Set(['entregue', 'cancelado'])
 // "aguardando pagamento", fora do painel — então aparecer depois na lista de
 // cancelados só gera pergunta sem resposta ("que pedido cancelado é esse?").
 // O motivo vem do cron `cancelar-pix-expirados` e da tela do cliente.
+// Se o cliente CHEGOU a pagar (mesmo já estornado), aparece: ele vai cobrar.
+const chegouAPagar = (p) => ['pago', 'reembolsado'].includes(p?.pix_status)
+  || ['approved', 'refunded'].includes(p?.mp_payment_status)
 const ehPixNaoPago = (p) => p?.status === 'cancelado'
+  && !chegouAPagar(p)
   && /^(PIX expirado|Cliente desistiu do PIX)/i.test(String(p?.motivo_cancelamento ?? ''))
 
 // Progressão de status por tipo de entrega
@@ -138,6 +142,22 @@ function inicioDoAceite(pedido) {
   const base = relogioDoPedido(pedido)
   const pago = pedido?.aguardando_desde
   return pago && new Date(pago) > new Date(base) ? pago : base
+}
+
+// PIX já pago (ou pagamento online aprovado). Pedido assim NUNCA é cancelado
+// pelo relógio: fica na tela até a loja aceitar ou recusar (Zebu, 12/12/2026).
+const pagoOnline = (p) => p?.pix_status === 'pago' || p?.mp_payment_status === 'approved'
+
+// Com o aceite automático, o pago é aceito mesmo depois dos 7 min — mas só até
+// aqui: pedido mais velho que isso fica esperando alguém decidir.
+const ACEITE_AUTO_PAGO_MS = 2 * 60 * 60 * 1000
+
+function AvisoPagoEsperando() {
+  return (
+    <div style={{ margin: '6px 0', padding: '6px 10px', borderRadius: 8, fontWeight: 700, fontSize: '.82rem', background: 'rgba(34,197,94,.14)', color: '#16a34a' }}>
+      ✅ PIX pago — aceite ou recuse o pedido
+    </div>
+  )
 }
 
 function getTempoRestante(createdAt, aguardandoDesde) {
@@ -4241,7 +4261,8 @@ function CardPedido({ pedido, onConfirmar, onRecusar, onExpirado, onAvancar, onE
       </div>
 
       {/* Timer — só para pedidos aguardando, e só depois da hora combinada */}
-      {pedido.status === 'aguardando' && !agendadoAindaVai(pedido) && (
+      {pedido.status === 'aguardando' && pagoOnline(pedido) && <AvisoPagoEsperando />}
+      {pedido.status === 'aguardando' && !pagoOnline(pedido) && !agendadoAindaVai(pedido) && (
         <TimerRegressivo
           createdAt={inicioDoAceite(pedido)}
           aguardandoDesde={null}
@@ -5843,7 +5864,7 @@ function CardMini({ pedido, onClick, onExpirado, onAvancar, onVoltar, onAtribuir
             : `#${pedido.numero_pedido ?? pedido.id.slice(-4).toUpperCase()}`
           } · {fmt(pedido.total)}
         </span>
-        {pedido.status === 'aguardando' && onExpirado && !agendadoAindaVai(pedido) && (
+        {pedido.status === 'aguardando' && onExpirado && !pagoOnline(pedido) && !agendadoAindaVai(pedido) && (
           <MiniTimer createdAt={inicioDoAceite(pedido)} aguardandoDesde={null} onExpirado={() => onExpirado(pedido.id)} />
         )}
       </div>
@@ -8129,7 +8150,8 @@ export default function PainelPedidos() {
       // Já saiu de 'aguardando': se alguém voltar o passo, não aceita de novo.
       if (p.status !== 'aguardando') { tentados.add(p.id); continue }
       if (!aceitarAutoAtivo() || tentados.has(p.id) || ehAgendadoPendente(p)) continue
-      if (getTempoRestante(inicioDoAceite(p), null) === 0) continue
+      const atraso = Date.now() - new Date(inicioDoAceite(p)).getTime()
+      if (pagoOnline(p) ? atraso > ACEITE_AUTO_PAGO_MS : getTempoRestante(inicioDoAceite(p), null) === 0) continue
       tentados.add(p.id)
       handleConfirmar(p.id, tempoPrevistoMin(p, empresa), p)
         .then(ok => { if (ok === false) tentados.delete(p.id) })
@@ -8657,7 +8679,19 @@ export default function PainelPedidos() {
       .in('status', ['entregue', 'cancelado'])
       .order('created_at', { ascending: false })
       .limit(40)
-    setHistorico((data || []).filter(p => !ehPixNaoPago(p)))
+    // Pago e cancelado entra sempre, mesmo que já tenha saído dos 40 últimos.
+    const { data: pagos } = await supabase
+      .from('pedidos_delivery')
+      .select('*')
+      .eq('empresa_id', empresa.id)
+      .eq('status', 'cancelado')
+      .or('pix_status.in.(pago,reembolsado),mp_payment_status.in.(approved,refunded)')
+      .order('created_at', { ascending: false })
+      .limit(100)
+    const juntos = new Map([...(data || []), ...(pagos || [])].map(p => [p.id, p]))
+    setHistorico([...juntos.values()]
+      .filter(p => !ehPixNaoPago(p))
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at)))
     setLoadingHist(false)
   }, [empresa])
 
@@ -11282,10 +11316,10 @@ export default function PainelPedidos() {
     // velha, e o estorno do PIX não pergunta se o pedido já foi aceito.
     const { data: pedido } = await supabase
       .from('pedidos_delivery')
-      .select('status, created_at, agendado_para, aguardando_desde, mp_payment_id')
+      .select('status, created_at, agendado_para, aguardando_desde, mp_payment_id, mp_payment_status, pix_status')
       .eq('id', id)
       .maybeSingle()
-    if (pedido?.status !== 'aguardando' || getTempoRestante(inicioDoAceite(pedido), null) > 0) {
+    if (pedido?.status !== 'aguardando' || pagoOnline(pedido) || getTempoRestante(inicioDoAceite(pedido), null) > 0) {
       carregarPedidos()
       return
     }
@@ -12585,6 +12619,9 @@ export default function PainelPedidos() {
                         <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 7px', borderRadius: 20, background: st.bg, color: st.color }}>
                           {LABEL_STATUS[p.status] ?? p.status}
                         </span>
+                        {p.status === 'cancelado' && chegouAPagar(p) && (
+                          <span style={{ fontSize: 10, fontWeight: 700, marginLeft: 6, color: '#16a34a' }}>cliente tinha pago</span>
+                        )}
                       </div>
                       <button type="button" onClick={() => reimprimirPedido(p)} title="Reimprimir cupom"
                         style={{ background: 'none', border: '1px solid var(--border, #2a2a3a)', borderRadius: 8, cursor: 'pointer', padding: 6, color: 'var(--text-muted)', flexShrink: 0 }}>
