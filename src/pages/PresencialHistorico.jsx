@@ -189,9 +189,10 @@ export default function PresencialHistorico() {
     setTimeout(() => setImpMsg(m => (m && !m.conectar ? null : m)), 6000)
   }
 
-  async function gerarRecibo(c) {
-    const quem = window.prompt('Recibo em nome de quem? (pode deixar em branco)', c.cliente?.nome || '')
-    if (quem === null) return
+  const [reciboDe, setReciboDe] = useState(null) // { comanda, nome }
+
+  async function gerarRecibo(c, quem) {
+    setReciboDe(null)
     setImprimindo(c.id)
     setImpMsg(null)
     const rotulo = c.tipo === 'balcao' ? rotuloComanda(c) : `Mesa ${c.numero_mesa}`
@@ -1380,7 +1381,7 @@ export default function PresencialHistorico() {
                         color: 'var(--text)', fontSize: 13.5, fontWeight: 700 }}>
                       {imprimindo === c.id ? 'Enviando…' : '🖨️ Imprimir segunda via'}
                     </button>
-                    <button type="button" onClick={() => gerarRecibo(c)} disabled={imprimindo === c.id}
+                    <button type="button" onClick={() => setReciboDe({ comanda: c, nome: c.cliente?.nome || '' })} disabled={imprimindo === c.id}
                       style={{ width: '100%', marginTop: 8, padding: '10px 0', borderRadius: 10, cursor: 'pointer',
                         border: '1px solid var(--border)', background: 'transparent',
                         color: 'var(--text)', fontSize: 13.5, fontWeight: 700 }}>
@@ -1468,6 +1469,38 @@ export default function PresencialHistorico() {
             {eventos.length} · ver →
           </span>
         </Link>
+      )}
+
+      {reciboDe && (
+        <div onClick={() => setReciboDe(null)}
+          style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <form onClick={e => e.stopPropagation()}
+            onSubmit={e => { e.preventDefault(); gerarRecibo(reciboDe.comanda, reciboDe.nome.trim()) }}
+            onKeyDown={e => { if (e.key === 'Escape') setReciboDe(null) }}
+            style={{ width: '100%', maxWidth: 380, background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 16, padding: 22, boxShadow: '0 20px 60px rgba(0,0,0,.45)' }}>
+            <div style={{ fontSize: 34, textAlign: 'center' }}>🧾</div>
+            <div style={{ fontSize: 18, fontWeight: 800, textAlign: 'center', marginTop: 4 }}>Imprimir recibo</div>
+            <div style={{ fontSize: 26, fontWeight: 800, textAlign: 'center', color: 'var(--primary)', margin: '6px 0 16px' }}>
+              {fmt(reciboDe.comanda.total)}
+            </div>
+            <label htmlFor="recibo-nome" style={{ fontSize: 13, fontWeight: 700, display: 'block', marginBottom: 6 }}>
+              Em nome de quem? <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>(pode deixar em branco)</span>
+            </label>
+            <input id="recibo-nome" autoFocus autoComplete="off" placeholder="Nome do cliente ou da empresa"
+              value={reciboDe.nome} onChange={e => setReciboDe(r => ({ ...r, nome: e.target.value }))}
+              style={{ width: '100%', boxSizing: 'border-box', padding: '12px 14px', fontSize: 15, borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface-hover)', color: 'var(--text)' }} />
+            <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
+              <button type="button" onClick={() => setReciboDe(null)}
+                style={{ flex: 1, padding: '12px 0', borderRadius: 10, cursor: 'pointer', fontWeight: 700, fontSize: 14, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)' }}>
+                Cancelar
+              </button>
+              <button type="submit"
+                style={{ flex: 2, padding: '12px 0', borderRadius: 10, cursor: 'pointer', fontWeight: 800, fontSize: 14, border: 'none', background: 'var(--primary)', color: '#fff' }}>
+                🖨️ Imprimir
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {pickerComanda && (
