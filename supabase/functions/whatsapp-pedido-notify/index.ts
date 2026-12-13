@@ -173,6 +173,21 @@ serve(async (req) => {
       String(pedido.codigo_entrega ?? ""),
       String(pedido.motivo_cancelamento ?? "")
     )
+    // PIX que venceu sem pagar: o texto padrao de "cancelado" termina em "entre
+    // em contato conosco", e o cliente ia reclamar com a loja, que ligava e
+    // fechava o pedido "pra pagar na entrega" (Zebu, 13/12/2026). Aqui o robo
+    // explica que o pedido NAO foi enviado e manda refazer, escolhendo pagar na
+    // entrega se preferir. A loja nao precisa falar com ninguem.
+    if (novo_status === "cancelado" && /^PIX expirado/i.test(String(pedido.motivo_cancelamento ?? ""))) {
+      const { data: emp } = await supabase
+        .from("empresas").select("slug").eq("id", pedido.empresa_id).single()
+      const link = emp?.slug ? `https://lojaonline.fwcinter.com/${emp.slug}` : ""
+      mensagem = `⚠️ *Seu pedido #${pedido.numero_pedido ?? ""} NÃO foi enviado para a loja.*\n\n` +
+        `O PIX não foi pago dentro do prazo e o pedido foi cancelado automaticamente.\n\n` +
+        `Se ainda quiser, é só fazer o pedido de novo` + (link ? `: ${link}` : ".") + `\n` +
+        `👉 Se preferir pagar na entrega, escolha *dinheiro ou cartão* na hora de finalizar.`
+    }
+
     if (!mensagem) return new Response("ok")
 
     // Pedido agendado (mig 0222): sem essa linha, o "seu pedido foi aceito,
