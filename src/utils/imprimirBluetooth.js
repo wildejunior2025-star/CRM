@@ -622,6 +622,25 @@ export async function imprimirMesaSeConectada(tipo, dados) {
   }
 }
 
+// RECIBO na térmica do celular (os blocos vêm prontos de imprimirRecibo.js).
+export async function imprimirReciboSeConectada({ loja, titulo, blocos = [], assinatura }) {
+  if (!estaConectada() && !(await reconectarSilencioso())) return false
+  if (!imprimeConta()) return 'filtrado'
+  const b = new B().init().center().big(true).txt(semAcento(loja)).nl().big(false)
+  b.bold(true).txt(titulo).nl().bold(false).left()
+  for (const bloco of blocos.filter(x => x?.linhas?.length)) {
+    b.line()
+    for (const [r, v] of bloco.linhas) {
+      if (v == null) b.txt(semAcento(r)).nl()
+      else b.row(semAcento(r), v)
+    }
+  }
+  b.nl(3).center().txt('______________________________').nl().txt(semAcento(assinatura || '')).nl().left()
+  b.nl(4).cut()
+  await escrever(b.build())
+  return 'ok'
+}
+
 // ── Papel deste aparelho (mig 0184) ─────────────────────────────────────────
 // Loja com duas térmicas: um celular fica na frente com a impressora do salão,
 // outro na cozinha com a dela. Cada aparelho guarda no próprio navegador o que

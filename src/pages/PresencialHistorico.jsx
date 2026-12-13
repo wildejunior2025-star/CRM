@@ -189,6 +189,25 @@ export default function PresencialHistorico() {
     setTimeout(() => setImpMsg(m => (m && !m.conectar ? null : m)), 6000)
   }
 
+  async function gerarRecibo(c) {
+    const quem = window.prompt('Recibo em nome de quem? (pode deixar em branco)', c.cliente?.nome || '')
+    if (quem === null) return
+    setImprimindo(c.id)
+    setImpMsg(null)
+    const rotulo = c.tipo === 'balcao' ? rotuloComanda(c) : `Mesa ${c.numero_mesa}`
+    let via = false
+    try {
+      const { imprimirRecibo, dadosDoRecibo } = await import('../utils/imprimirRecibo')
+      via = await imprimirRecibo(dadosDoRecibo({ empresa, comanda: c, quem: quem.trim(), rotulo }))
+    } catch { via = false }
+    setImprimindo(null)
+    setImpMsg({ id: c.id, texto: via === 'ok' ? '🧾 Recibo enviado pra impressora.'
+      : via === 'navegador' ? '🧾 Abri o recibo na janela de impressão — escolha a térmica.'
+      : via === 'filtrado' ? '⚠️ Este aparelho é a impressora da COZINHA — o recibo sai na da frente.'
+      : '⚠️ Sem impressora neste aparelho. Toque no Recibo pelo computador da loja ou conecte a térmica.' })
+    setTimeout(() => setImpMsg(m => (m && m.id === c.id && !m.conectar ? null : m)), 12000)
+  }
+
   async function imprimirSegundaVia(c) {
     setImprimindo(c.id)
     setImpMsg(null)
@@ -1360,6 +1379,12 @@ export default function PresencialHistorico() {
                         border: '1px solid var(--border)', background: 'transparent',
                         color: 'var(--text)', fontSize: 13.5, fontWeight: 700 }}>
                       {imprimindo === c.id ? 'Enviando…' : '🖨️ Imprimir segunda via'}
+                    </button>
+                    <button type="button" onClick={() => gerarRecibo(c)} disabled={imprimindo === c.id}
+                      style={{ width: '100%', marginTop: 8, padding: '10px 0', borderRadius: 10, cursor: 'pointer',
+                        border: '1px solid var(--border)', background: 'transparent',
+                        color: 'var(--text)', fontSize: 13.5, fontWeight: 700 }}>
+                      🧾 Imprimir recibo
                     </button>
                     {impMsg?.id === c.id && (
                       <div style={{ fontSize: 12.5, color: 'var(--text-muted)', textAlign: 'center', marginTop: 6 }}>{impMsg.texto}</div>
