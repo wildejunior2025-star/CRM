@@ -53,12 +53,14 @@ export default function Relatorios() {
     const vendasRes = await fetchAll(() => {
       let vendasQuery = supabase
         .from('vendas')
+        // O select vem PRIMEIRO: filtro antes dele nao existe no supabase-js e
+        // derrubava a tela inteira em "Carregando..." (Agv, 14/12/2026).
+        .select('*, clientes(nome)')
         // A venda nascida de um pedido do balcao (fiado no "+ Vender", mig 0327)
         // e so o registro da divida, nao um evento de venda a parte - e este
         // relatorio nem le `pedidos_delivery`, entao ela apareceria sozinha,
         // destoando das outras vendas de balcao.
         .is('pedido_id', null)
-        .select('*, clientes(nome)')
         .gte('created_at', inicioISO)
         .lt('created_at', fimExclusivo.toISOString())
         .order('created_at', { ascending: false })
@@ -77,15 +79,19 @@ export default function Relatorios() {
     const vendasData = vendasRes.data ?? []
     const vendaIds = vendasData.map((v) => v.id)
 
+    // Em blocos: mes cheio passa de 900 vendas, e todos os ids num pedido so
+    // estouram o tamanho do endereco (e o banco corta em 1000 linhas).
     let itensData = []
-    if (vendaIds.length > 0) {
-      const itensRes = await supabase
+    for (let i = 0; i < vendaIds.length; i += 150) {
+      const lote = vendaIds.slice(i, i + 150)
+      const itensRes = await fetchAll(() => supabase
         .from('venda_itens')
         .select('*, produtos(nome, categoria)')
-        .in('venda_id', vendaIds)
+        .in('venda_id', lote)
+        .order('id'))
 
-      if (itensRes.error) setError(itensRes.error.message)
-      else itensData = itensRes.data ?? []
+      if (itensRes.error) { setError(itensRes.error.message); break }
+      itensData = itensData.concat(itensRes.data ?? [])
     }
 
     // Ranking de vendedores: join via caixas → profiles (sem FK direta em vendas)
@@ -128,8 +134,13 @@ export default function Relatorios() {
     setLoading(false)
   }
 
+  // Erro que ninguem previu vira aviso na tela, nunca "Carregando..." eterno.
+  function carregar() {
+    load().catch((e) => { setError('Não consegui montar o relatório: ' + e.message); setLoading(false) })
+  }
+
   useEffect(() => {
-    load()
+    carregar()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -304,7 +315,7 @@ export default function Relatorios() {
         </div>
         <div className="form-field" style={{ justifyContent: 'flex-end' }}>
           <span className="rel-spacer-label" aria-hidden="true">&nbsp;</span>
-          <button className="btn btn-primary" onClick={load} disabled={loading}>
+          <button className="btn btn-primary" onClick={carregar} disabled={loading}>
             {loading ? 'Carregando...' : 'Buscar'}
           </button>
         </div>
