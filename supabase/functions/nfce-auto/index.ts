@@ -23,6 +23,26 @@ const EVOLUTION_API_KEY = Deno.env.get("EVOLUTION_API_KEY") ?? ""
 
 const MAX_POR_RODADA = 10
 const MAX_TENTATIVAS = 4
+// Só olha venda dos últimos 3 dias: o que ficou pra trás a loja emite à mão.
+const JANELA_HORAS = 72
+
+// Lê a consulta inteira, em páginas. Um `limit` aqui deixa a venda nova de fora.
+async function todas(consulta: () => any): Promise<any[]> {
+  const tudo: any[] = []
+  for (let de = 0; ; de += 1000) {
+    const { data, error } = await consulta().order("id").range(de, de + 999)
+    if (error) throw new Error(error.message)
+    tudo.push(...(data ?? []))
+    if ((data ?? []).length < 1000) return tudo
+  }
+}
+
+// `.in()` com muitos ids estoura o tamanho da URL: vai em blocos.
+function blocos<T>(lista: T[], n = 100): T[][] {
+  const r: T[][] = []
+  for (let i = 0; i < lista.length; i += n) r.push(lista.slice(i, i + n))
+  return r
+}
 
 const GRUPOS: Record<string, string[]> = {
   // Crédito e débito se marcam separados (a Agv quis testar só com crédito).
@@ -99,39 +119,43 @@ Deno.serve(async (req) => {
       const marcados: string[] = loja.nfce_auto_formas ?? []
       if (!marcados.length) continue
       const nome = (loja as any).empresas?.nome ?? loja.empresa_id
-      const desde = loja.nfce_auto_desde
+      // O ensaio usa as horas pedidas; a rodada de verdade, no máximo a janela.
+      const desde = ensaio ? loja.nfce_auto_desde
+        : new Date(Math.max(new Date(loja.nfce_auto_desde).getTime(), Date.now() - JANELA_HORAS * 3600 * 1000)).toISOString()
       const ate = new Date(Date.now() - Math.max(1, Number(loja.nfce_auto_espera_min) || 2) * 60 * 1000).toISOString()
 
       const cand: { tipo: "pedido" | "comanda"; id: string; rotulo: string }[] = []
 
-      // A forma de pagamento filtra NO BANCO (e ordena pela mais antiga): buscar as
-      // N primeiras vendas de qualquer forma e filtrar depois deixava de fora venda
-      // de crédito numa loja movimentada (visto no ensaio com a Agv, 27/10/2026).
+      // A forma de pagamento filtra NO BANCO e a consulta vem INTEIRA: com "as 100
+      // mais antigas", depois de 100 vendas a nova nunca entrava na lista (visto na
+      // CDBom, 14/12/2026: parou de emitir sozinha a partir de 03/12).
       const formasOk = [...new Set(marcados.flatMap((g) => GRUPOS[g] ?? []))]
       if (!formasOk.length) continue
 
-      const { data: coms } = await sb.from("comandas")
+      const coms = await todas(() => sb.from("comandas")
         .select("id, forma_pagamento, fechada_at")
         .eq("empresa_id", loja.empresa_id).eq("status", "fechada").in("forma_pagamento", formasOk)
-        .gte("fechada_at", desde).lte("fechada_at", ate).order("fechada_at", { ascending: true }).limit(100)
-      for (const c of coms ?? []) if (formasPermitidas(c, marcados)) cand.push({ tipo: "comanda", id: c.id, rotulo: "mesa" })
+        .gte("fechada_at", desde).lte("fechada_at", ate))
+      coms.sort((x, y) => String(x.fechada_at).localeCompare(String(y.fechada_at)))
+      for (const c of coms) if (formasPermitidas(c, marcados)) cand.push({ tipo: "comanda", id: c.id, rotulo: "mesa" })
 
-      const { data: peds } = await sb.from("pedidos_delivery")
+      const peds = await todas(() => sb.from("pedidos_delivery")
         .select("id, status, origem, forma_pagamento, pagamentos, updated_at")
         .eq("empresa_id", loja.empresa_id).in("status", ["entregue", "pronto"])
         .in("forma_pagamento", [...formasOk, "dividido"])   // 'dividido' tem as partes em `pagamentos`
-        .gte("updated_at", desde).lte("updated_at", ate).order("updated_at", { ascending: true }).limit(100)
-      for (const p of peds ?? []) {
+        .gte("updated_at", desde).lte("updated_at", ate))
+      peds.sort((x, y) => String(x.updated_at).localeCompare(String(y.updated_at)))
+      for (const p of peds) {
         if (p.status === "pronto" && p.origem !== "balcao") continue   // delivery 'pronto' ainda nao saiu
         if (formasPermitidas(p, marcados)) cand.push({ tipo: "pedido", id: p.id, rotulo: p.origem ?? "pedido" })
       }
       // Quem PEDIU CPF/CNPJ na nota (mig 0480) recebe a nota mesmo pagando numa
       // forma que a loja não emite sozinha (dinheiro, por exemplo).
-      const { data: pediram } = await sb.from("pedidos_delivery")
+      const pediram = await todas(() => sb.from("pedidos_delivery")
         .select("id, origem")
         .eq("empresa_id", loja.empresa_id).eq("status", "entregue").not("documento_nota", "is", null)
-        .gte("updated_at", desde).lte("updated_at", ate).order("updated_at", { ascending: true }).limit(100)
-      for (const p of pediram ?? []) {
+        .gte("updated_at", desde).lte("updated_at", ate))
+      for (const p of pediram) {
         if (!cand.some((c) => c.id === p.id)) cand.push({ tipo: "pedido", id: p.id, rotulo: p.origem ?? "pedido" })
       }
       if (!cand.length) continue
@@ -140,18 +164,16 @@ Deno.serve(async (req) => {
       const idsPed = cand.filter((c) => c.tipo === "pedido").map((c) => c.id)
       const idsCom = cand.filter((c) => c.tipo === "comanda").map((c) => c.id)
       const feitos = new Set<string>()
-      if (idsPed.length) {
-        const { data } = await sb.from("nfce_notas").select("pedido_id").in("pedido_id", idsPed).in("status", ["autorizada", "processando"])
-        for (const n of data ?? []) feitos.add(n.pedido_id)
-      }
-      if (idsCom.length) {
-        const { data } = await sb.from("nfce_notas").select("comanda_id").in("comanda_id", idsCom).in("status", ["autorizada", "processando"])
-        for (const n of data ?? []) feitos.add(n.comanda_id)
-      }
-      const { data: tents } = await sb.from("nfce_auto_tentativas").select("*")
-        .or(`pedido_id.in.(${idsPed.join(",") || "00000000-0000-0000-0000-000000000000"}),comanda_id.in.(${idsCom.join(",") || "00000000-0000-0000-0000-000000000000"})`)
       const tentPorId = new Map<string, any>()
-      for (const t of tents ?? []) tentPorId.set(t.pedido_id ?? t.comanda_id, t)
+      for (const [coluna, ids] of [["pedido_id", idsPed], ["comanda_id", idsCom]] as [string, string[]][]) {
+        for (const bloco of blocos(ids)) {
+          const { data: notas, error: e1 } = await sb.from("nfce_notas").select(coluna).in(coluna, bloco).in("status", ["autorizada", "processando"])
+          const { data: tents, error: e2 } = await sb.from("nfce_auto_tentativas").select("*").in(coluna, bloco)
+          if (e1 || e2) throw new Error((e1 ?? e2)!.message)
+          for (const n of (notas ?? []) as any[]) feitos.add(n[coluna])
+          for (const t of (tents ?? []) as any[]) tentPorId.set(t[coluna], t)
+        }
+      }
 
       for (const c of cand) {
         if (emitidas >= MAX_POR_RODADA) break
