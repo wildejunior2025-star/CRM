@@ -79,6 +79,12 @@ export default function AcademiaRecepcao() {
   })
   // Som mudo porque a página voltou sozinha, sem toque nenhum (ver LIGADA).
   const [semSom, setSemSom] = useState(false)
+  // Câmera e catraca só aceitam UM dono por computador: duas janelas desta
+  // tela abertas e a segunda rouba as duas da primeira — é o "a câmera está
+  // sendo usada por outro programa" junto com "sem ligação com o computador
+  // da catraca" (academia, 16/12/2026). 'conferindo' = ainda perguntando se
+  // tem outra; 'outra' = tem, esta aqui fica quieta.
+  const [aba, setAba] = useState('conferindo')
   const [estado, setEstado] = useState({ fase: 'parado', msg: '' })
   const [cartao, setCartao] = useState(null) // { aluno, situacao } | { desconhecido: true }
   const [ultimas, setUltimas] = useState([])
@@ -233,7 +239,7 @@ export default function AcademiaRecepcao() {
   }
 
   useEffect(() => {
-    if (!iniciado) return
+    if (!iniciado || aba !== 'dona') return
     let vivo = true
     let stream = null
     let wakeLock = null
@@ -514,13 +520,46 @@ export default function AcademiaRecepcao() {
       if (canalPorta.current) { supabase.removeChannel(canalPorta.current); canalPorta.current = null }
       sairTelaCheia()
     }
-  }, [iniciado, empresa.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [iniciado, aba, empresa.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function comecar() {
     destravarSom()
     entrarTelaCheia()
     try { localStorage.setItem(LIGADA, '1') } catch { /* ignora */ }
     setIniciado(true)
+  }
+
+  // Pergunta se já tem outra janela desta tela rodando neste navegador. Quem
+  // está rodando responde, e a nova fica quieta em vez de arrancar a câmera e
+  // a porta da outra. Sem resposta em 600ms, esta assume.
+  useEffect(() => {
+    if (!iniciado || aba === 'outra') return
+    let canal = null
+    try { canal = new BroadcastChannel('fwc-academia-recepcao') } catch { setAba('dona'); return }
+    const eu = Math.random().toString(36).slice(2)
+    canal.onmessage = e => {
+      const m = e.data || {}
+      if (m.de === eu) return
+      // Chegou gente nova: digo que estou aqui, pra ela nao tomar a camera.
+      if (m.tipo === 'tem_alguem') canal.postMessage({ tipo: 'estou_aqui', de: eu })
+      // Alguem ja estava rodando: esta aqui para.
+      if (m.tipo === 'estou_aqui') setAba('outra')
+      // A outra janela pediu pra assumir: esta aqui sai de cena.
+      if (m.tipo === 'assumi') setAba('outra')
+    }
+    canal.postMessage({ tipo: 'tem_alguem', de: eu })
+    const prazo = setTimeout(() => setAba(a => (a === 'conferindo' ? 'dona' : a)), 600)
+    return () => { clearTimeout(prazo); canal.close() }
+  }, [iniciado, aba])
+
+  function assumirAqui() {
+    try {
+      const canal = new BroadcastChannel('fwc-academia-recepcao')
+      canal.postMessage({ tipo: 'assumi', de: 'novo' })
+      canal.close()
+    } catch { /* ignora */ }
+    // Recarrega porque a outra janela ainda precisa soltar a câmera e a porta.
+    setTimeout(() => window.location.reload(), 400)
   }
 
   // O navegador só deixa tocar som depois de um toque na tela. No começo
@@ -536,6 +575,22 @@ export default function AcademiaRecepcao() {
     document.addEventListener('pointerdown', aoTocar)
     return () => document.removeEventListener('pointerdown', aoTocar)
   }, [iniciado])
+
+  if (iniciado && aba === 'outra') {
+    return (
+      <div className="ac-rec ac-rec-inicio">
+        <div className="ac-logo">🚫</div>
+        <h1>Esta tela já está aberta</h1>
+        <p>Tem outra janela da recepção rodando neste computador. A câmera e a
+          catraca só funcionam em uma de cada vez.</p>
+        <p className="ac-muted">Use a outra janela. Se ela estiver escondida ou
+          travada, clique abaixo que esta aqui assume.</p>
+        <button className="btn btn-primary ac-rec-comecar" onClick={assumirAqui}>Usar nesta janela</button>
+        <Link to="/" className="ac-rec-voltar"
+          onClick={() => { try { localStorage.removeItem(LIGADA) } catch { /* ignora */ } }}>← Voltar pros alunos</Link>
+      </div>
+    )
+  }
 
   if (!iniciado) {
     return (
@@ -571,7 +626,20 @@ export default function AcademiaRecepcao() {
       <div className="ac-rec-video-caixa">
         <video ref={videoRef} className="ac-video" playsInline muted />
         {estado.fase !== 'rodando' && (
-          <div className="ac-rec-overlay"><p className={estado.fase === 'erro' ? 'ac-erro' : ''}>{estado.msg}</p></div>
+          <div className="ac-rec-overlay">
+            <div>
+              <p className={estado.fase === 'erro' ? 'ac-erro' : ''}>{estado.msg}</p>
+              {/* A tela ficava preta com uma linha vermelha fininha no meio e
+                  mais nada: a recepcao nao tinha o que apertar e a catraca
+                  passava horas parada (academia, 16/12/2026). */}
+              {estado.fase === 'erro' && (
+                <button type="button" className="btn btn-primary ac-rec-comecar"
+                  style={{ marginTop: 16 }} onClick={() => window.location.reload()}>
+                  🔄 Tentar de novo
+                </button>
+              )}
+            </div>
+          </div>
         )}
         {estado.fase === 'rodando' && !cartao && (
           <div className="ac-rec-dica">{ajuste || 'Olhe para a câmera'}</div>
