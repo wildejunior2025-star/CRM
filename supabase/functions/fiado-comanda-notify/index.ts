@@ -63,6 +63,18 @@ function ondeFoi(observacoes: string | null): string {
   return m ? m[1].replace(/·.*$/, "").trim() : ""
 }
 
+// Número bloqueado de vez (pedido do dono da FWC): linha em whatsapp_bot_pausado
+// com motivo "BLOQUEIO TOTAL...". Nenhuma mensagem sai pra ele, nem a pedido dele.
+async function numeroBloqueado(sb: any, empresaId: string, phone: string): Promise<boolean> {
+  try {
+    const chave = String(phone ?? "").replace(/\D/g, "").slice(-8)
+    if (chave.length < 8) return false
+    const { data } = await sb.from("whatsapp_bot_pausado").select("phone")
+      .eq("empresa_id", empresaId).ilike("motivo", "BLOQUEIO TOTAL%").like("phone", `%${chave}`).limit(1)
+    return (data ?? []).length > 0
+  } catch { return false }
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders })
   const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
@@ -103,6 +115,9 @@ serve(async (req) => {
 
     const phone = String(cliente?.telefone ?? "").replace(/\D/g, "")
     const phoneFull = phone.startsWith("55") ? phone : `55${phone}`
+    if (await numeroBloqueado(supabase, String(venda.empresa_id), phoneFull)) {
+      return new Response(JSON.stringify({ ok: true, ignorado: "numero bloqueado" }), { headers: corsHeaders })
+    }
     if (!recebeWhatsapp(phoneFull)) {
       // Cliente de fiado sem telefone é comum (cadastro antigo, feito às pressas
       // no balcão). Não é erro — só não dá pra avisar.

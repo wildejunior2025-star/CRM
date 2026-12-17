@@ -75,6 +75,18 @@ async function entregar(
   }
 }
 
+// Número bloqueado de vez (pedido do dono da FWC): linha em whatsapp_bot_pausado
+// com motivo "BLOQUEIO TOTAL...". Nenhuma mensagem sai pra ele, nem a pedido dele.
+async function numeroBloqueado(sb: any, empresaId: string, phone: string): Promise<boolean> {
+  try {
+    const chave = String(phone ?? "").replace(/\D/g, "").slice(-8)
+    if (chave.length < 8) return false
+    const { data } = await sb.from("whatsapp_bot_pausado").select("phone")
+      .eq("empresa_id", empresaId).ilike("motivo", "BLOQUEIO TOTAL%").like("phone", `%${chave}`).limit(1)
+    return (data ?? []).length > 0
+  } catch { return false }
+}
+
 serve(async () => {
   const comecou = Date.now()
   const supabase = createClient(SUPABASE_URL, SUPABASE_KEY)
@@ -125,6 +137,13 @@ serve(async () => {
             enviado_em: new Date().toISOString(), erro: "WhatsApp da loja desligado",
           }).eq("id", it.id)
           falhas++
+          continue
+        }
+
+        if (await numeroBloqueado(supabase, String(it.empresa_id), it.phone)) {
+          await supabase.from("whatsapp_fila").update({
+            enviado_em: new Date().toISOString(), erro: "Número bloqueado",
+          }).eq("id", it.id)
           continue
         }
 

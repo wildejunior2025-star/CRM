@@ -9,6 +9,18 @@ const corsHeaders = {
 const CLOUD_TOKEN   = Deno.env.get("WHATSAPP_CLOUD_TOKEN") ?? ""   // Meta Cloud API
 const GRAPH_VERSION = Deno.env.get("WHATSAPP_GRAPH_VERSION") ?? "v21.0"
 
+// Número bloqueado de vez (pedido do dono da FWC): linha em whatsapp_bot_pausado
+// com motivo "BLOQUEIO TOTAL...". Nenhuma mensagem sai pra ele, nem a pedido dele.
+async function numeroBloqueado(sb: any, empresaId: string, phone: string): Promise<boolean> {
+  try {
+    const chave = String(phone ?? "").replace(/\D/g, "").slice(-8)
+    if (chave.length < 8) return false
+    const { data } = await sb.from("whatsapp_bot_pausado").select("phone")
+      .eq("empresa_id", empresaId).ilike("motivo", "BLOQUEIO TOTAL%").like("phone", `%${chave}`).limit(1)
+    return (data ?? []).length > 0
+  } catch { return false }
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders })
@@ -106,6 +118,12 @@ serve(async (req) => {
 
     // instance_name salvo no banco; fallback para nome padrão SaaS
     const instanceName = config.instance_name || `empresa_${targetEmpresaId}`
+
+    if (await numeroBloqueado(supabaseAdmin, String(targetEmpresaId), phone)) {
+      return new Response(JSON.stringify({ ok: true, ignorado: "numero bloqueado" }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" }
+      })
+    }
 
     // Sanitiza telefone: remove não-dígitos e garante DDI 55 (Brasil)
     let cleanPhone = phone.replace(/\D/g, "")

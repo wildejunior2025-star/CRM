@@ -98,6 +98,18 @@ function getMensagem(status: string, tipoEntrega: string, num: string, codigo: s
   }
 }
 
+// Número bloqueado de vez (pedido do dono da FWC): linha em whatsapp_bot_pausado
+// com motivo "BLOQUEIO TOTAL...". Nenhuma mensagem sai pra ele, nem a pedido dele.
+async function numeroBloqueado(sb: any, empresaId: string, phone: string): Promise<boolean> {
+  try {
+    const chave = String(phone ?? "").replace(/\D/g, "").slice(-8)
+    if (chave.length < 8) return false
+    const { data } = await sb.from("whatsapp_bot_pausado").select("phone")
+      .eq("empresa_id", empresaId).ilike("motivo", "BLOQUEIO TOTAL%").like("phone", `%${chave}`).limit(1)
+    return (data ?? []).length > 0
+  } catch { return false }
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok")
 
@@ -254,6 +266,11 @@ serve(async (req) => {
 
     const phone = pedido.cliente_telefone.replace(/\D/g, "")
     const phoneWpp = phone.startsWith("55") ? phone : `55${phone}`
+
+    if (await numeroBloqueado(supabase, String(pedido.empresa_id), phoneWpp)) {
+      console.log("[notify] numero bloqueado, aviso nao enviado:", phoneWpp)
+      return new Response(JSON.stringify({ ok: true, ignorado: "numero bloqueado" }), { headers: { "Content-Type": "application/json" } })
+    }
 
     // Número que não recebe WhatsApp (o 0800 do iFood, por exemplo): sai daqui
     // sem mandar e sem gravar. Gravar criaria uma "conversa" com a central do
