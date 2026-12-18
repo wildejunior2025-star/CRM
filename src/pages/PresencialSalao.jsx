@@ -2176,6 +2176,23 @@ export default function PresencialSalao() {
       : '⚠️ Não achei impressora neste aparelho. Mostre o QR na tela ou mande no zap.')
   }
 
+  // Aviso da pré-conta: faixinha flutuante no topo (celular e PC), verde quando deu
+  // certo e amarela quando não. Antes era um texto cinza pequeno lá embaixo, que
+  // ninguém via — a pessoa apertava de novo e saía papel repetido.
+  function avisoPreConta() {
+    if (!preContaMsg) return null
+    const ok = preContaMsg.startsWith('🧾')
+    return (
+      <div role="status" style={{
+        position: 'fixed', top: 14, left: '50%', transform: 'translateX(-50%)', zIndex: 99999,
+        maxWidth: 'min(92vw, 460px)', padding: '10px 16px', borderRadius: 12,
+        fontSize: 14, fontWeight: 600, textAlign: 'center', pointerEvents: 'none',
+        background: ok ? '#dcfce7' : '#fef3c7', color: ok ? '#166534' : '#92400e',
+        border: `1px solid ${ok ? '#86efac' : '#fcd34d'}`, boxShadow: '0 4px 14px rgba(0,0,0,.12)',
+      }}>{preContaMsg}</div>
+    )
+  }
+
   // PRÉ-CONTA: sai antes de escolher a forma de pagamento, pra mesa conferir o
   // que consumiu e quanto deu. Sem isso o atendente era obrigado a entrar no
   // fechamento (que já pede a forma) só pra mostrar o valor ao cliente.
@@ -4067,9 +4084,7 @@ export default function PresencialSalao() {
                       fontSize: 14.5, fontWeight: 700 }}>
                     🖨️ Imprimir a conta de novo
                   </button>
-                  {preContaMsg && (
-                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)', textAlign: 'center', marginBottom: 8 }}>{preContaMsg}</div>
-                  )}
+                  {avisoPreConta()}
                   {podeConferirCaixa ? (
                     <div className="sal-acoes">
                       {/* AQUI NÃO TEM CANCELAR (11/10/2026). Azul quer dizer que o
@@ -4169,9 +4184,7 @@ export default function PresencialSalao() {
                       Fechar conta
                     </button>
                   </div>
-                  {preContaMsg && (
-                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)', textAlign: 'center', marginTop: 6 }}>{preContaMsg}</div>
-                  )}
+                  {avisoPreConta()}
                 </div>
               )}
               </div>
@@ -5048,9 +5061,7 @@ export default function PresencialSalao() {
                   🖨️ Conta
                 </button>
               </div>
-              {preContaMsg && (
-                <div style={{ fontSize: 12.5, color: 'var(--text-muted)', textAlign: 'center' }}>{preContaMsg}</div>
-              )}
+              {avisoPreConta()}
               <button type="button" onClick={confirmarFechamento} disabled={salvando || !podeReceber}
                 className="btn btn-primary" style={{ width: '100%', marginTop: 0, opacity: (salvando || !podeReceber) ? 0.5 : 1 }}>
                 {salvando ? 'Fechando...'
