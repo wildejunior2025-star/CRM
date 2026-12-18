@@ -4673,7 +4673,7 @@ function CardPedido({ pedido, onConfirmar, onRecusar, onExpirado, onAvancar, onE
               <>
                 {/* Despachado sem motoboy (ex.: pedido do iFood) → o gestor pode
                     atrelar um entregador, e o pedido passa a aparecer no app dele */}
-                {!isRetirada && !pedido.entregador_id && (
+                {!isRetirada && (
                   <SeletorEntregador entregadores={entregadores} onAtribuir={onAtribuir} pedidoId={pedido.id} />
                 )}
                 <p style={{ textAlign: 'center', color: '#a78bfa', fontSize: 13, fontWeight: 600, margin: '0 0 10px' }}>
