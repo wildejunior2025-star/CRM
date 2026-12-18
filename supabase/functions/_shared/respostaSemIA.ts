@@ -240,8 +240,8 @@ function respostaDeHorario(
       ? `${NL}${NL}Nosso cardápio tá aqui, com tudo e o preço certinho:${NL}${link}`
       : ""
     return dia.periodos.length
-      ? `${MARCA_HORARIO} 🙌 Hoje a gente atende ${textoDosPeriodos(dia.periodos)}.${convite}`
-      : `${MARCA_HORARIO} 🙌 Pode mandar seu pedido.${convite}`
+      ? `${MARCA_HORARIO} 😊 Hoje a gente atende ${textoDosPeriodos(dia.periodos)}.${convite}`
+      : `${MARCA_HORARIO} 😊 Pode mandar seu pedido.${convite}`
   }
 
   // Fechada agora: o que ele quer saber é QUANDO volta — e é isso que o aviso
@@ -660,11 +660,11 @@ function respostaDeTaxa(
   // endereço" é a resposta que não responde, e quem pergunta o frete está
   // decidindo se pede — mandar abrir link pra descobrir é onde a venda morre.
   if (porBairro.length || porKm.length) {
-    return `Depende de onde você tá — me diz ${MARCA_ENDERECO} que eu já vejo o valor certinho. 🙌${tempo}`
+    return `Depende de onde você tá — me diz ${MARCA_ENDERECO} que eu já vejo o valor certinho. 😊${tempo}`
   }
   const taxa = Number(empresa.taxa_entrega ?? 0)
   if (taxa > 0) return `A entrega é ${dinheiro(taxa)}.${tempo}`
-  return `A entrega é grátis. 🙌${tempo}`
+  return `A entrega é grátis. 😊${tempo}`
 }
 
 function respostaDeInfo(
@@ -1237,7 +1237,7 @@ async function respostaDoPedido(
     if (!pergunta.certeza) return null
     await abrirChamado(supabase, empresaId, phone, mensagem)
     return "Não achei um pedido recente aqui no seu número. 😕" + NL +
-      "Já chamei alguém da loja pra ver isso com você. 🙌"
+      "Já chamei alguém da loja pra ver isso com você. 😊"
   }
 
   const t = " " + semAcento(mensagem).replace(/[^a-z0-9 ]/g, " ") + " "
@@ -1251,11 +1251,11 @@ async function respostaDoPedido(
   if (chamaGente) {
     await abrirChamado(supabase, empresaId, phone, mensagem)
     return `Seu pedido${num} ${fase}.` + NL + NL +
-      "Já avisei alguém aqui da loja pra falar com você agora. 🙌"
+      "Já avisei alguém aqui da loja pra falar com você agora. 😊"
   }
   const fim = status === "saiu_entrega"
     ? "Já tá chegando! 🛵"
-    : "Qualquer coisa é só falar que eu chamo alguém da loja. 🙌"
+    : "Qualquer coisa é só falar que eu chamo alguém da loja. 😊"
   return `Seu pedido${num} ${fase}. ✅` + NL + fim
 }
 
@@ -1544,7 +1544,7 @@ export async function responderSemIA({
         return await responder(
           `Agora ${MARCA_FECHADA}${volta ? `, a gente volta ${volta}` : ""}. 😴${NL}${NL}` +
           "Mas já avisei aqui da loja que você quer falar com alguém — " +
-          "assim que abrir te respondem por aqui mesmo. 🙌",
+          "assim que abrir te respondem por aqui mesmo. 😊",
         )
       }
       // Pedido feito pouco antes de fechar: o cliente continua esperando a
@@ -1767,7 +1767,7 @@ export async function responderSemIA({
     // gente. Aqui não se pergunta "quer que eu chame?" — chama.
     if (/nao quero (o |esse )?link|nao vou (entrar|abrir)|so quero saber (por )?aqui|quero (saber|falar|pedir) (por )?aqui|aqui mesmo|nao consigo (abrir|entrar)|prefiro (por )?aqui/.test(t)) {
       await abrirChamado(supabase, empresaId, phone, mensagem)
-      return await responder("Beleza! 🙌 Já chamei alguém da loja pra falar com você por aqui mesmo. Só um instante!")
+      return await responder("Beleza! 😊 Já chamei alguém da loja pra falar com você por aqui mesmo. Só um instante!")
     }
 
     // 4) "Quero uma M", "me vê 2 marmitas": o cliente está PEDINDO. Isso não é
@@ -1784,13 +1784,13 @@ export async function responderSemIA({
         String(m.content ?? "").includes(MARCA_PEDIDO))
       if (jaEnsinou) {
         await abrirChamado(supabase, empresaId, phone, mensagem)
-        return await responder("Já chamei alguém aqui da loja pra anotar com você. 🙌 Só um instante!")
+        return await responder("Já chamei alguém aqui da loja pra anotar com você. 😊 Só um instante!")
       }
       // O link só entra se ele não tiver saído na última hora. Quem acabou de
       // receber o cardápio não precisa dele de novo três linhas abaixo — o
       // caminho ("escolhe, joga na sacola, paga") é o que estava faltando.
       return await responder(
-        `Boa! 🙌 Por aqui o pedido é pelo link, é rapidinho:${NL}` +
+        `Boa! 😊 Por aqui o pedido é pelo link, é rapidinho:${NL}` +
         `é só escolher, ${MARCA_PEDIDO} e avançar pra forma de pagamento.` +
         (linkRecente ? `${NL}_(é aquele link que te mandei aqui em cima 👆)_` : `${NL}${link}`),
       )
@@ -1832,7 +1832,7 @@ export async function responderSemIA({
         )
         return await responder(
           `Oi! 😊 Seu pedido${num} ${fase}.${NL}` +
-          "Qualquer coisa é só falar que eu chamo alguém da loja. 🙌",
+          "Qualquer coisa é só falar que eu chamo alguém da loja. 😊",
         )
       }
     }

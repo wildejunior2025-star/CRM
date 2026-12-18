@@ -61,7 +61,7 @@ export const PRIMEIRA_FALA = [
     "Qualquer dúvida é só chamar. 🙂",
   ].join(NL),
   [
-    "Olá {nome}! 🙌",
+    "Olá {nome}! 😊",
     "Pra pedir é por aqui, com entrega ou retirada:",
     "{link}",
     "",
@@ -79,7 +79,7 @@ export const NAO_SEI = (marca: string) => [
 
 // ── "Já chamei alguém" ──────────────────────────────────────────────────────
 export const CHAMEI_ALGUEM = [
-  "Já chamei alguém aqui da loja pra falar com você. 🙌 Só um instante!",
+  "Já chamei alguém aqui da loja pra falar com você. 😊 Só um instante!",
   "Pronto, avisei a equipe — já já alguém te responde por aqui. 🙂",
   "Chamei a loja pra te atender. É rapidinho!",
   "Já passei pra alguém da loja. Só um minutinho que te respondem. 👍",

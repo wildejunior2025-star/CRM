@@ -564,7 +564,7 @@ async function processar(body: any) {
       await sendText(
         phoneNumberId, from,
         querSim
-          ? "Show! 🙌 Toda vez que sair o cardápio do dia eu te aviso por aqui. Se um dia enjoar, é só responder *SAIR*."
+          ? "Show! 😊 Toda vez que sair o cardápio do dia eu te aviso por aqui. Se um dia enjoar, é só responder *SAIR*."
           : "Beleza, não te mando mais o cardápio. 👍 Quando quiser pedir, é só chamar aqui que eu te atendo.",
         token
       )

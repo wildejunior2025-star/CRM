@@ -4053,7 +4053,7 @@ serve(async (req) => {
         await espelharNoChat(supabase, empresaId, phone, text, "cliente", false, coordsMsg, midiaChat)
       }
       await abrirChamado(supabase, empresaId, phone, text)
-      const avisa = "Já chamei alguém aqui da loja pra falar com você. 🙌 Só um instante!"
+      const avisa = "Já chamei alguém aqui da loja pra falar com você. 😊 Só um instante!"
       await supabase.from("whatsapp_conversas").insert({ empresa_id: empresaId, phone, role: "assistant", content: avisa })
       await espelharNoChat(supabase, empresaId, phone, avisa, "loja", true)
       console.log("[chamado] cliente pediu atendente:", phone)
@@ -5158,11 +5158,11 @@ ACAO: {"tipo": "fechar_pedido", "tipo_entrega": "retirada", "forma_pagamento": "
 
 COMPROVANTE DE PAGAMENTO (foto ou print de PIX/transferência):
 ⛔ Você NUNCA confirma pagamento. Uma foto não prova que o dinheiro caiu — comprovante pode ser falso, agendado ou de outro valor. PROIBIDO dizer "pagamento confirmado", "PIX confirmado", "recebemos seu pagamento" ou "pedido pago".
-Responda EXATAMENTE isso e NADA MAIS: "Recebi seu comprovante! 🙌 A loja confere o pagamento e confirma seu pedido por aqui. 😊"
+Responda EXATAMENTE isso e NADA MAIS: "Recebi seu comprovante! 😊 A loja confere o pagamento e confirma seu pedido por aqui. 😊"
 ⛔ Essa é a mensagem INTEIRA. NÃO emende pergunta, NÃO ofereça cardápio, NÃO pergunte tamanho/sabor/endereço, NÃO puxe assunto, NÃO cumprimente pelo nome antes. Quem manda comprovante já escolheu, já fechou e já pagou — oferecer produto pra essa pessoa é constrangedor e faz a loja parecer desorganizada. Pode ser até um pedido que a loja fechou na mão, fora do seu alcance. Mandou comprovante: você avisa que a loja vai conferir e cala a boca.
 
 Chamar uma pessoa da loja (VOCÊ NÃO SABE responder, ou o cliente está insistindo/incomodado):
-Mande antes: "Já chamei alguém aqui da loja pra te ajudar. 🙌 Só um instante!" e emita:
+Mande antes: "Já chamei alguém aqui da loja pra te ajudar. 😊 Só um instante!" e emita:
 ACAO: {"tipo": "chamar_atendente", "motivo": "o que o cliente quer, em poucas palavras"}
 ⚠️ É a saída CERTA pra garantia, troca, nota fiscal, reclamação, negociação de preço, pedido antigo, ou qualquer coisa que não esteja nos dados acima. Chamar gente é sempre melhor do que inventar uma resposta.
 ⚠️ NUNCA diga "vou verificar", "vou conferir com o responsável", "te retorno" ou "já aviso a loja" SEM emitir esta ação na mesma mensagem. Sem a ação, ninguém fica sabendo e o cliente espera um retorno que não vem. Ou você responde agora, ou emite chamar_atendente.
@@ -5760,7 +5760,7 @@ ACAO: {"tipo": "pausar_bot", "motivo": "descrição curta do porquê"}
             // pausar_bot: aqui a pausa acaba quando alguém atende, e a loja pode
             // devolver a conversa pro robô continuar de onde parou.
             await abrirChamado(supabase, empresaId, phone, String(acao.motivo ?? text).slice(0, 300))
-            resposta = "Já chamei alguém aqui da loja pra falar com você. 🙌 Só um instante!"
+            resposta = "Já chamei alguém aqui da loja pra falar com você. 😊 Só um instante!"
             console.log("[chamado] a IA pediu ajuda:", acao.motivo ?? "")
           }
 
@@ -6049,7 +6049,7 @@ ACAO: {"tipo": "pausar_bot", "motivo": "descrição curta do porquê"}
       const disseFechada = !forcarIa && /((estamos|a gente (t[áa]|est[áa])|a loja (t[áa]|est[áa])) fechad|quando (a gente|a loja|n[óo]s) abrir|(a gente|a loja) abre (hoje|amanh[ãa]|[àa]s))/i.test(resposta)
       if ((semAcao && disseQueAnotou && carrinho.length === 0) || disseFechada) {
         await abrirChamado(supabase, empresaId, phone, text)
-        resposta = "Já chamei alguém aqui da loja pra falar com você. 🙌 Só um instante!"
+        resposta = "Já chamei alguém aqui da loja pra falar com você. 😊 Só um instante!"
         console.log(`[chamado] SafeNet: robô ${disseFechada ? "disse que a loja está fechada" : "anotou sem sacola"} — chamado aberto`)
       }
     }
@@ -6069,7 +6069,7 @@ ACAO: {"tipo": "pausar_bot", "motivo": "descrição curta do porquê"}
       const confirmouPagamento = !!trecho && !condicional
       if (confirmouPagamento) {
         console.log("[SafeNet] robô confirmou pagamento pela foto — resposta trocada:", resposta.slice(0, 160))
-        resposta = "Recebi seu comprovante! 🙌\n\nA loja confere o pagamento e confirma seu pedido por aqui. Qualquer dúvida é só chamar! 😊"
+        resposta = "Recebi seu comprovante! 😊\n\nA loja confere o pagamento e confirma seu pedido por aqui. Qualquer dúvida é só chamar! 😊"
       }
     }
 
@@ -6084,7 +6084,7 @@ ACAO: {"tipo": "pausar_bot", "motivo": "descrição curta do porquê"}
     // ANTES do PIX ("Pedido #N recebido!"), então o comprovante também não tem
     // nada pra fechar aqui. Se o modelo emitiu ação, não é esse caso — não mexe.
     if (acaoMatch === null && imageBase64 && /\b(recebi|recebemos)\b[^\n.!?]{0,20}\bcomprovante\b|\bcomprovante\b[^\n.!?]{0,20}\brecebid[oa]\b/i.test(resposta)) {
-      const soORecibo = "Recebi seu comprovante! 🙌\n\nA loja confere o pagamento e confirma seu pedido por aqui. 😊"
+      const soORecibo = "Recebi seu comprovante! 😊\n\nA loja confere o pagamento e confirma seu pedido por aqui. 😊"
       if (resposta.trim() !== soORecibo) {
         console.log("[SafeNet] comprovante com assunto emendado — cortado:", resposta.slice(0, 200))
         resposta = soORecibo
