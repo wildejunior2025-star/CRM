@@ -8338,6 +8338,13 @@ export default function PainelPedidos() {
   useEffect(() => {
     try { localStorage.setItem('gestor-subaba-salao', subAbaSalao) } catch { /* ignore */ }
   }, [subAbaSalao])
+  // Loja com o módulo Delivery oculto no Super Admin (ex.: Restaurante do Irmão):
+  // não tem pedido de entrega, então nada de botão "Loja fechada", aviso vermelho,
+  // busca/filtros de pedido nem Entregadores. A tela inicial é o salão (Mesas).
+  const semDelivery = !!empresa && !moduloAtivo(empresa, 'delivery')
+  useEffect(() => {
+    if (semDelivery && !painelDireito && moduloAtivo(empresa, 'presencial')) setPainelDireito('salao')
+  }, [semDelivery, painelDireito, empresa])
   const [larguraCupom, setLarguraCupom] = useState(() => {
     try { return JSON.parse(localStorage.getItem('painelConfig') || '{}').larguraCupom === '58mm' ? '58mm' : '80mm' }
     catch { return '80mm' }
@@ -11657,6 +11664,7 @@ export default function PainelPedidos() {
           </button>
 
           {/* Toggle loja */}
+          {!semDelivery && (
           <div style={{ position: 'relative' }}>
             <button
               type="button"
@@ -11680,11 +11688,12 @@ export default function PainelPedidos() {
               </div>
             )}
           </div>
+          )}
         </div>
       </header>
 
       {/* Aviso forte quando a loja está fechada — pedidos não entram */}
-      {!lojaAberta && (
+      {!lojaAberta && !semDelivery && (
         <div className="pp-loja-fechada-banner" role="alert">
           <span className="pp-lf-dot" aria-hidden="true" />
           LOJA FECHADA — novos pedidos NÃO estão entrando. Clique em “Loja fechada” no topo para abrir.
@@ -11821,6 +11830,7 @@ export default function PainelPedidos() {
             })}
 
             {/* Barra de busca de pedido (nº, código iFood, nome ou telefone) */}
+            {!semDelivery && (
             <div style={{ position: 'relative', maxWidth: 320, marginBottom: 10 }}>
               <span style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: 'var(--text-muted, #9aa0b5)' }} aria-hidden="true">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -11837,9 +11847,10 @@ export default function PainelPedidos() {
                 }}
               />
             </div>
+            )}
 
             {/* Filtro de colunas — some quando está buscando */}
-            {!buscaQ && (
+            {!buscaQ && !semDelivery && (
             <div className="pp-chips" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
               {[
                 { id: null,         label: 'Todos',     cor: '#7c3aed', count: pedidosView.length + agendadosView.length + concluidosHojeView.length + mesasFechadasHojeView.length + canceladosHojeView.length },
@@ -11886,7 +11897,7 @@ export default function PainelPedidos() {
             )}
 
             {/* Filtro por origem — só aparece quando há mais de uma origem hoje */}
-            {!buscaQ && (
+            {!buscaQ && !semDelivery && (
             <div className="pp-chips" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
               {[
                 { id: null, label: 'Todas origens', cor: '#7c3aed', count: pedidos.length + concluidosHoje.length + canceladosHoje.length },
@@ -13554,7 +13565,7 @@ export default function PainelPedidos() {
         {/* O Caixa mostra o dinheiro do dia: fica so pra quem ja tem o
             Financeiro (admin/vendedor). Garcom e cozinheiro nao veem o botao —
             e `fechar_caixa` tambem recusa os dois no banco. */}
-        {RIGHTBAR_BOTOES.filter(b => !b.soFinanceiro || podeFinanceiro).map(b => {
+        {RIGHTBAR_BOTOES.filter(b => (!b.soFinanceiro || podeFinanceiro) && !(semDelivery && b.id === 'entregadores')).map(b => {
           // Mesas e Caixa sao a MESMA gaveta em abas diferentes, entao quem
           // acende e a aba que esta na tela — senao os dois acendem juntos.
           const ativo = b.abreSalao
