@@ -27,5 +27,12 @@ export function recadoDeErro(erro, oQue = 'salvar') {
     return `📶 Sem internet neste aparelho — não deu pra ${oQue}.\n\n`
       + 'Confira o Wi-Fi ou o cabo e tente de novo. Nada do que já estava na tela se perdeu.'
   }
+  if (ehTelefoneRepetido(erro)) return `Não deu pra ${oQue}: ${MSG_TELEFONE_REPETIDO}`
   return `Erro ao ${oQue}: ${erro?.message ?? erro}`
+}
+
+// Cada loja só pode ter UM cadastro por telefone (índice clientes_empresa_telefone_unico).
+export const MSG_TELEFONE_REPETIDO = 'já existe um cliente com esse telefone nesta loja. Procure ele na busca pelo nome ou pelo telefone, em vez de criar outro.'
+export function ehTelefoneRepetido(erro) {
+  return erro?.code === '23505' && String(erro?.message ?? '').includes('clientes_empresa_telefone_unico')
 }

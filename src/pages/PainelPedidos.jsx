@@ -56,7 +56,7 @@ import PresencialCozinha from './PresencialCozinha'
 import { corAvatar, inicialDe, horaCurta, horaLista, diaRotulo, agruparBolhas } from '../lib/chatVisual'
 import '../components/AtendimentoFWC.css'   // visual de WhatsApp da caixa de Mensagens
 import './PainelPedidos.css'
-import { recadoDeErro } from '../lib/erroRede'
+import { recadoDeErro, ehTelefoneRepetido } from '../lib/erroRede'
 import { ehAppNativo } from '../lib/appNativo'
 
 const SUPABASE_URL = 'https://ycytrsqdvrviihkqfvno.supabase.co'
@@ -737,7 +737,7 @@ function ModalNovoCliente({ empresa, initialNome = '', initialTel = '', onFechar
       .select('id, nome, telefone, endereco, numero, complemento, bairro, cidade')
       .single()
     setSaving(false)
-    if (error) { setErro(error.message); return }
+    if (error) { setErro(ehTelefoneRepetido(error) ? 'Já existe um cliente com esse telefone nesta loja. Procure ele na busca em vez de criar outro.' : error.message); return }
     apagarDraftCliente(empresa.id)
     onSalvo(data)
   }

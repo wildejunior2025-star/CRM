@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase, fetchAll } from '../lib/supabaseClient'
 import { useAuth } from '../hooks/useAuth'
+import { ehTelefoneRepetido } from '../lib/erroRede'
 import { CONDICOES_PAGAMENTO } from '../lib/constants'
 import ClienteHistorico from './ClienteHistorico'
 import SaldoCliente from '../components/SaldoCliente'
@@ -258,7 +259,7 @@ export default function Clientes() {
 
     if (error) {
       setSaving(false)
-      setError(error.message)
+      setError(ehTelefoneRepetido(error) ? 'Já existe um cliente com esse telefone nesta loja. Procure ele na lista em vez de criar outro.' : error.message)
       return
     }
 
