@@ -2444,9 +2444,22 @@ ${url}
   }
   useEffect(() => ouvirBipada(codigo => aoBipar.current(codigo)), [])
 
+  // Trava contra clique duplo: `salvando` é estado e só vale no próximo render;
+  // dois toques seguidos (ou Enter + clique) entravam os dois e gravavam o
+  // pedido duas vezes (Zebu, 19/12: dois fiados de R$ 60 com 0,2 s de diferença).
+  const concluindoRef = useRef(false)
   async function concluir() {
+    if (concluindoRef.current) return
     if (itens.length === 0) { setErro('Adicione pelo menos um item.'); return }
     if (tipo === 'entrega' && !rua.trim()) { setErro('Informe o endereço da entrega — ou marque Balcão / Retirada se o cliente leva daqui.'); return }
+    concluindoRef.current = true
+    try {
+      await concluirInterno()
+    } finally {
+      concluindoRef.current = false
+    }
+  }
+  async function concluirInterno() {
     setSalvando(true); setErro(null)
 
     // Vincula o cliente: usa o selecionado ou cadastra/atualiza pelo telefone.
