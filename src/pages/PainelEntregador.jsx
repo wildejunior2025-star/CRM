@@ -1070,6 +1070,74 @@ export default function PainelEntregador() {
   const [fila, setFila] = useState(null)
   const [filaBusy, setFilaBusy] = useState(false)
 
+  // "Quem é você hoje?" — loja com cooperativa usa poucos logins e troca de
+  // motoboy todo dia (Potiguar, 20/12/2026). O pedido sabe o LOGIN; aqui ele
+  // passa a saber também a PESSOA. Só pergunta se a loja ligou
+  // (empresas.motoboy_pergunta_nome). O nome fica salvo NESTE aparelho até o fim
+  // do dia: outro celular, outro dia ou "Trocar" perguntam de novo.
+  const perguntaNome = !!empresa?.motoboy_pergunta_nome
+  const chaveNomeHoje = `fwc_motoboy_hoje_${user?.id || ''}`
+  const hojeLocal = () => {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+  const lerNomeHoje = () => {
+    try {
+      const r = JSON.parse(localStorage.getItem(chaveNomeHoje) || 'null')
+      return r && r.dia === hojeLocal() && r.nome ? String(r.nome) : ''
+    } catch { return '' }
+  }
+  const [nomeHoje, setNomeHoje] = useState(lerNomeHoje)
+  const [escolhendoNome, setEscolhendoNome] = useState(false)
+  const [pessoas, setPessoas] = useState([])
+  const [nomeDigitado, setNomeDigitado] = useState('')
+  const [nomeErro, setNomeErro] = useState(null)
+  const nomeRef = useRef('') // a versão mais nova do nome, pros handlers de pedido
+
+  useEffect(() => { nomeRef.current = nomeHoje }, [nomeHoje])
+
+  // Ao abrir (e quando o login/loja chegam), confere se já tem nome de hoje.
+  useEffect(() => {
+    if (!perguntaNome || !user?.id) return
+    const n = lerNomeHoje()
+    setNomeHoje(n)
+    if (!n) setEscolhendoNome(true)
+  }, [perguntaNome, user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Passou da meia-noite com o app aberto: vale o dia novo.
+  useEffect(() => {
+    if (!perguntaNome) return
+    const t = setInterval(() => {
+      if (!lerNomeHoje()) { setNomeHoje(''); setEscolhendoNome(true) }
+    }, 60000)
+    return () => clearInterval(t)
+  }, [perguntaNome, user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!escolhendoNome || !empresa?.id) return
+    supabase.from('entregadores_pessoas').select('id, nome')
+      .eq('empresa_id', empresa.id).eq('ativo', true).order('nome')
+      .then(({ data }) => setPessoas(data ?? []))
+  }, [escolhendoNome, empresa?.id])
+
+  async function escolherNome(nomeBruto) {
+    const nome = String(nomeBruto || '').replace(/\s+/g, ' ').trim()
+    if (nome.length < 2) { setNomeErro('Digite seu nome.'); return }
+    setNomeErro(null)
+    // Mesmo nome com letra maiúscula/minúscula diferente = a mesma pessoa.
+    const jaTem = pessoas.find(p => p.nome.toLowerCase() === nome.toLowerCase())
+    const final = jaTem ? jaTem.nome : nome
+    if (!jaTem && empresa?.id) {
+      // Se outro celular cadastrou na mesma hora, o índice único recusa: tudo bem.
+      await supabase.from('entregadores_pessoas').insert({ empresa_id: empresa.id, nome: final })
+    }
+    try { localStorage.setItem(chaveNomeHoje, JSON.stringify({ nome: final, dia: hojeLocal() })) } catch { /* ignora */ }
+    nomeRef.current = final
+    setNomeHoje(final)
+    setNomeDigitado('')
+    setEscolhendoNome(false)
+  }
+
   // GPS do motoqueiro — só pra usar como PARTIDA da rota. Pede uma vez ao abrir;
   // se ele negar, fica null e a rota parte da loja (ver origemRota).
   const [minhaPos, setMinhaPos] = useState(null)
@@ -1341,9 +1409,10 @@ export default function PainelEntregador() {
       return
     }
     // Pool livre (comportamento padrão): otimista, o reload corrige se outro pegou.
-    setPedidos(prev => prev.map(p => p.id === pedido.id ? { ...p, entregador_id: user.id } : p))
+    const pessoa = perguntaNome && nomeRef.current ? { entregador_pessoa: nomeRef.current } : {}
+    setPedidos(prev => prev.map(p => p.id === pedido.id ? { ...p, entregador_id: user.id, ...pessoa } : p))
     const { data } = await supabase.from('pedidos_delivery')
-      .update({ entregador_id: user.id }).eq('id', pedido.id).is('entregador_id', null).select('id')
+      .update({ entregador_id: user.id, ...pessoa }).eq('id', pedido.id).is('entregador_id', null).select('id')
     await carregar()
     // Fica na aba "Disponíveis" pra aceitar vários; só avisa se não conseguiu pegar.
     if (!data || !data.length) alert('Não deu pra aceitar — outro motoqueiro pode ter pego primeiro. Atualize a lista.')
@@ -1351,6 +1420,9 @@ export default function PainelEntregador() {
 
   async function sairParaEntrega(pedido) {
     const update = { status: 'saiu_entrega', saiu_entrega_at: new Date().toISOString() }
+    // Quem sai com o pedido é quem leva: vale o nome de agora, mesmo que outra
+    // pessoa tenha aceitado antes no mesmo login.
+    if (perguntaNome && nomeRef.current) update.entregador_pessoa = nomeRef.current
     if (exigeCodigo && !pedido.codigo_entrega) update.codigo_entrega = novoCodigoEntrega(true)
     // Se ninguém deu o "Pronto" ainda, a SAÍDA do motoboy registra o pronto
     // (ele já está com o pedido na bag e vai sair = está pronto). Fica no nome dele.
@@ -1365,7 +1437,9 @@ export default function PainelEntregador() {
 
   async function confirmarEntrega(pedido) {
     setPedidos(prev => prev.filter(p => p.id !== pedido.id))
-    await supabase.from('pedidos_delivery').update({ status: 'entregue' }).eq('id', pedido.id)
+    // Pedido que não passou por "sair" (iFood, entrega direta) ainda fica com o nome.
+    const pessoa = perguntaNome && nomeRef.current && !pedido.entregador_pessoa ? { entregador_pessoa: nomeRef.current } : {}
+    await supabase.from('pedidos_delivery').update({ status: 'entregue', ...pessoa }).eq('id', pedido.id)
     notificarCliente(pedido.id, 'entregue')
   }
 
@@ -1542,6 +1616,60 @@ export default function PainelEntregador() {
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg, #0f0f1a)' }}>
+      {/* Quem é você hoje? Tela cheia: sem nome de hoje não dá pra seguir. Se ele
+          abriu por "Trocar motoboy" (já tem nome), pode voltar sem trocar. */}
+      {perguntaNome && escolhendoNome && (
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 100, background: 'var(--bg, #0f0f1a)',
+          overflowY: 'auto', padding: '28px 18px',
+        }}>
+          <div style={{ maxWidth: 420, margin: '0 auto' }}>
+            <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--text)', marginBottom: 4 }}>Quem é você hoje?</div>
+            <div style={{ fontSize: 13.5, color: 'var(--text-muted)', marginBottom: 16, lineHeight: 1.5 }}>
+              Toque no seu nome. Assim a loja sabe quem fez cada entrega.
+            </div>
+            {pessoas.length > 0 && (
+              <div style={{ display: 'grid', gap: 8, marginBottom: 18 }}>
+                {pessoas.map(p => (
+                  <button key={p.id} type="button" onClick={() => escolherNome(p.nome)}
+                    style={{
+                      textAlign: 'left', padding: '14px 16px', borderRadius: 12, cursor: 'pointer',
+                      border: `2px solid ${p.nome === nomeHoje ? '#7c3aed' : 'var(--border, #2a2a3a)'}`,
+                      background: 'var(--surface, #16161f)', color: 'var(--text)', fontSize: 16, fontWeight: 700,
+                    }}>
+                    🛵 {p.nome}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)', marginBottom: 6 }}>
+              {pessoas.length ? 'Meu nome não está na lista' : 'Digite seu nome'}
+            </div>
+            <input
+              value={nomeDigitado}
+              onChange={e => setNomeDigitado(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') escolherNome(nomeDigitado) }}
+              placeholder="Nome e sobrenome"
+              maxLength={60}
+              style={{
+                width: '100%', boxSizing: 'border-box', padding: '13px 14px', borderRadius: 12, fontSize: 16,
+                border: '1px solid var(--border, #2a2a3a)', background: 'var(--surface, #16161f)', color: 'var(--text)',
+              }}
+            />
+            {nomeErro && <div style={{ color: '#ef4444', fontSize: 13, marginTop: 6 }}>{nomeErro}</div>}
+            <button type="button" onClick={() => escolherNome(nomeDigitado)}
+              style={{ width: '100%', marginTop: 10, padding: '14px', borderRadius: 12, border: 'none', cursor: 'pointer', background: '#7c3aed', color: '#fff', fontSize: 16, fontWeight: 800 }}>
+              Entrar
+            </button>
+            {nomeHoje && (
+              <button type="button" onClick={() => setEscolhendoNome(false)}
+                style={{ width: '100%', marginTop: 8, padding: '12px', borderRadius: 12, cursor: 'pointer', background: 'none', border: '1px solid var(--border, #2a2a3a)', color: 'var(--text)', fontSize: 14 }}>
+                Continuar como {nomeHoje}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       <header style={{
         position: 'sticky', top: 0, zIndex: 10,
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -1553,6 +1681,15 @@ export default function PainelEntregador() {
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
             {empresa?.nome || ''} · {profile?.nome || user?.email}
           </div>
+          {perguntaNome && nomeHoje && (
+            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', marginTop: 2 }}>
+              🛵 Hoje: {nomeHoje}{' '}
+              <button type="button" onClick={() => { setNomeErro(null); setEscolhendoNome(true) }}
+                style={{ background: 'none', border: 'none', color: '#7c3aed', fontWeight: 800, fontSize: 12, cursor: 'pointer', padding: '0 4px', textDecoration: 'underline' }}>
+                Trocar motoboy
+              </button>
+            </div>
+          )}
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button type="button" onClick={atualizarApp} disabled={atualizando}

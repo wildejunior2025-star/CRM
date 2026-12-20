@@ -4473,7 +4473,7 @@ function CardPedido({ pedido, onConfirmar, onRecusar, onExpirado, onAvancar, onE
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '6px 0 2px', fontSize: 13 }}>
           <span style={{ color: 'var(--text-muted)' }}>🛵 Entregador:</span>
           <strong style={{ color: 'var(--text)' }}>
-            {entregadores.find(en => en.id === pedido.entregador_id)?.nome || 'Entregador'}
+            {pedido.entregador_pessoa || entregadores.find(en => en.id === pedido.entregador_id)?.nome || 'Entregador'}
           </strong>
         </div>
       )}
@@ -5837,9 +5837,13 @@ function CardMini({ pedido, onClick, onExpirado, onAvancar, onVoltar, onAtribuir
   const qtdItens = itens.reduce((s, i) => s + Number(i.qtd ?? i.quantidade ?? 1), 0)
   const hora = new Date(pedido.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
   const isRetirada = (pedido.tipo_entrega || 'entrega') === 'retirada'
-  const entregadorNome = pedido.entregador_id
-    ? (entregadores.find(en => en.id === pedido.entregador_id)?.nome || 'Entregador')
-    : null
+  // Loja com cooperativa: o login é compartilhado, então vale o nome da pessoa
+  // que o motoboy escolheu em "Quem é você hoje?".
+  const entregadorNome = pedido.entregador_pessoa
+    ? pedido.entregador_pessoa
+    : pedido.entregador_id
+      ? (entregadores.find(en => en.id === pedido.entregador_id)?.nome || 'Entregador')
+      : null
   const aguardandoEntregador = pedido.status === 'pronto' && !pedido.entregador_id && !isRetirada
   // Em que pé está o motoqueiro do iFood. Vale desde a cozinha: saber que já
   // tem alguém designado muda a ordem do que se monta primeiro.
