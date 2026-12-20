@@ -1137,6 +1137,11 @@ export default function PainelEntregador() {
     const agora = Date.now()
     if (!forcar && agora - posUlt.current < 20000) return
     posUlt.current = agora
+    // Velocidade (m/s → km/h) e direção (graus, 0 = norte): o GPS manda vazio
+    // ou NaN quando está parado ou não sabe — aí grava vazio (mig 0483).
+    const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+    const vel = num(pos.coords.speed)
+    const dir = num(pos.coords.heading)
     try {
       await supabase.from('entregador_posicoes').upsert({
         entregador_id: user.id,
@@ -1144,6 +1149,8 @@ export default function PainelEntregador() {
         lat:           Number(pos.coords.latitude.toFixed(6)),
         lng:           Number(pos.coords.longitude.toFixed(6)),
         precisao_m:    pos.coords.accuracy != null ? Math.round(pos.coords.accuracy) : null,
+        velocidade_kmh: vel != null && vel >= 0 ? Math.min(999, Math.round(vel * 36) / 10) : null,
+        direcao_graus:  dir != null && dir >= 0 ? Math.round(dir * 10) / 10 : null,
         atualizado_em: new Date().toISOString(),
       }, { onConflict: 'entregador_id' })
     } catch { /* posição é bônus: nada na entrega pode parar por causa dela */ }
