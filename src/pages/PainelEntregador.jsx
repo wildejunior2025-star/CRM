@@ -1121,7 +1121,11 @@ export default function PainelEntregador() {
   }, [escolhendoNome, empresa?.id])
 
   async function escolherNome(nomeBruto) {
+    // Arruma a caixa: "joao da silva" vira "Joao da Silva" (da/de/do/e ficam minúsculas).
     const nome = String(nomeBruto || '').replace(/\s+/g, ' ').trim()
+      .toLowerCase().split(' ')
+      .map((w, i) => (i > 0 && ['da', 'de', 'do', 'das', 'dos', 'e'].includes(w)) ? w : w.charAt(0).toUpperCase() + w.slice(1))
+      .join(' ')
     if (nome.length < 2) { setNomeErro('Digite seu nome.'); return }
     setNomeErro(null)
     // Mesmo nome com letra maiúscula/minúscula diferente = a mesma pessoa.
