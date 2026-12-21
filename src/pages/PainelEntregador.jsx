@@ -6,6 +6,7 @@ import { exigeCodigoEntrega, novoCodigoEntrega } from '../lib/codigoEntrega'
 import { separarItem } from '../lib/itensPedido'
 import { partesPagamento, ehDividido, partePaga, aCobrarNaEntrega, trocoALevar, nomeForma, textoPagamento, ehFiado } from '../lib/pagamentoPartes'
 import ModalTaxaMotoboy from '../components/ModalTaxaMotoboy'
+import { rastreioNativoDisponivel, permissoesRastreio, pedirPermissoesRastreio, temLocalizacaoSempre, abrirAjustesDoApp, iniciarRastreio, pararRastreio } from '../lib/appNativo'
 import { partesCobranca } from '../lib/cobrancaEntregador'
 import { descontosDoEntregador, descontoDoPedido, ganhoDaCorrida, rotuloDoDesconto, textoDoDesconto, temValorDigitado, rotuloValorEntregador } from '../lib/descontoEntrega'
 
@@ -1150,6 +1151,36 @@ export default function PainelEntregador() {
   // no navegador (aí não adianta pedir de novo, tem que ir nas configurações).
   const [permGps, setPermGps] = useState('prompt')
   const [ajudaGps, setAjudaGps] = useState(false)
+  // GPS EM SEGUNDO PLANO — só no app FWC Gestor novo (com o plugin). No
+  // navegador e no app antigo isto fica tudo desligado e vale o watchPosition.
+  // Ver src/lib/appNativo.js e mig 0484.
+  const rastreioNativo = useMemo(() => rastreioNativoDisponivel(), [])
+  const [permNativa, setPermNativa] = useState(null)   // { location, backgroundLocation, notification }
+  const [avisoRastreio, setAvisoRastreio] = useState(false) // aviso antes de pedir a permissão (regra da Play)
+  const [ajudaBateria, setAjudaBateria] = useState(false)
+  const rastreioLigado = useRef(false)
+  const tokenRastreio = useRef(null)   // { token, em }
+  const rastreioLimpo = useRef(false)  // já desligou um serviço que ficou da sessão anterior?
+  const lerPermNativa = useCallback(async () => {
+    if (!rastreioNativo) return
+    const st = await permissoesRastreio()
+    if (st) setPermNativa(st)
+  }, [rastreioNativo])
+  useEffect(() => {
+    if (!rastreioNativo) return
+    lerPermNativa()
+    // Volta dos Ajustes do celular: relê se ele liberou o "permitir sempre".
+    const aoVoltar = () => { if (document.visibilityState === 'visible') lerPermNativa() }
+    document.addEventListener('visibilitychange', aoVoltar)
+    return () => document.removeEventListener('visibilitychange', aoVoltar)
+  }, [rastreioNativo, lerPermNativa])
+  async function confirmarAvisoRastreio() {
+    setAvisoRastreio(false)
+    const st = await pedirPermissoesRastreio()
+    if (st) setPermNativa(st)
+    // Android 11+ às vezes não abre a caixinha do "sempre": manda pros Ajustes.
+    if (st?.location === 'granted' && !temLocalizacaoSempre(st)) await abrirAjustesDoApp()
+  }
   // O caminho pra liberar a localização é DIFERENTE em cada navegador, e mandar
   // o passo errado é pior que não mandar nada: o motoboy procura um cadeado que
   // não existe e desiste. (Zebu, 06/09/2026: o entregador estava no Safari e a
@@ -1203,6 +1234,9 @@ export default function PainelEntregador() {
   // "cadê meu pedido"; por onde ele passou é vigília, não é operação.
   async function enviarPosicao(pos, forcar = false) {
     if (!empresa?.id || !user?.id) return
+    // App novo rastreando pelo nativo: ele já grava (com velocidade, direção e
+    // modo). Gravar daqui também seria escrita em dobro.
+    if (rastreioLigado.current) return
     // No máximo uma gravação a cada 20s: o watchPosition dispara a cada passo
     // do GPS, e isso viraria centenas de escritas por corrida. O toque em
     // "Ativar" fura o freio — ali o motoboy está esperando ver o resultado.
@@ -1618,6 +1652,61 @@ export default function PainelEntregador() {
   const emAtividade = !filaAtiva || (fila?.online && !fila?.pausado) // pode ver o pool?
   const podeAceitar = !filaAtiva || !!fila?.na_vez
 
+  // QUANDO O GPS EM SEGUNDO PLANO LIGA (só no app novo):
+  //   com entrega aceita ou em rota → 'entrega' (1 ponto a cada 20 s)
+  //   online na fila, sem pausa e sem entrega → 'disponivel' (1 por minuto)
+  //   fora disso → desligado, pra não gastar bateria nem vigiar ninguém à toa.
+  // No passo 2 (corridas estilo Uber) a aba de corridas só mexe nesta regra.
+  const modoRastreio = !rastreioNativo ? null
+    : minhas.length > 0 ? 'entrega'
+    : (filaAtiva && fila?.online && !fila?.pausado) ? 'disponivel'
+    : null
+  useEffect(() => {
+    if (!rastreioNativo || !user?.id || !empresa?.id) return
+    let vivo = true
+    ;(async () => {
+      if (!modoRastreio || permNativa?.location !== 'granted') {
+        // Desliga — e, na 1ª vez, desliga também o serviço que pode ter ficado
+        // rodando de antes (Android reinicia o serviço sozinho com o app fechado).
+        if (rastreioLigado.current || tokenRastreio.current || !rastreioLimpo.current) {
+          rastreioLimpo.current = true
+          rastreioLigado.current = false
+          tokenRastreio.current = null
+          await pararRastreio()
+          await supabase.rpc('rastreio_parar')
+        }
+        return
+      }
+      rastreioLimpo.current = true
+      // A chave vale 14 h no servidor; renova com folga num turno comprido.
+      if (!tokenRastreio.current || Date.now() - tokenRastreio.current.em > 12 * 3600e3) {
+        const { data, error } = await supabase.rpc('rastreio_iniciar')
+        if (!vivo || error || !data) return
+        tokenRastreio.current = { token: data, em: Date.now() }
+      }
+      rastreioLigado.current = await iniciarRastreio({
+        modo: modoRastreio,
+        token: tokenRastreio.current.token,
+        aoPosicao: p => {
+          setPermGps('granted')
+          setMinhaPos({ lat: p.lat.toFixed(6), lng: p.lng.toFixed(6) })
+        },
+      })
+    })()
+    return () => { vivo = false }
+  }, [rastreioNativo, modoRastreio, permNativa?.location, user?.id, empresa?.id])
+
+  // Sair do login desliga o GPS e mata a chave na hora.
+  async function sairDoApp() {
+    if (rastreioNativo) {
+      rastreioLigado.current = false
+      tokenRastreio.current = null
+      await pararRastreio()
+      await supabase.rpc('rastreio_parar')
+    }
+    logout()
+  }
+
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg, #0f0f1a)' }}>
       {/* Quem é você hoje? Tela cheia: sem nome de hoje não dá pra seguir. Se ele
@@ -1700,7 +1789,7 @@ export default function PainelEntregador() {
             style={{ background: 'none', border: '1px solid var(--border, #2a2a3a)', color: 'var(--text)', borderRadius: 8, padding: '6px 12px', cursor: 'pointer', fontSize: 13 }}>
             {atualizando ? '...' : '🔄 Atualizar'}
           </button>
-          <button type="button" onClick={logout}
+          <button type="button" onClick={sairDoApp}
             style={{ background: 'none', border: '1px solid var(--border, #2a2a3a)', color: 'var(--text)', borderRadius: 8, padding: '6px 12px', cursor: 'pointer', fontSize: 13 }}>
             Sair
           </button>
@@ -1711,7 +1800,91 @@ export default function PainelEntregador() {
           por aqui. Antes o navegador perguntava uma vez e pronto — quem
           negasse ficava invisível pra loja pra sempre, sem saber. */}
       <div style={{ maxWidth: 560, margin: '0 auto', padding: '14px 16px 0' }}>
-        <div style={{
+        {/* App FWC Gestor novo: GPS em segundo plano. */}
+        {rastreioNativo && (() => {
+          const ligada = permNativa?.location === 'granted'
+          const sempre = temLocalizacaoSempre(permNativa)
+          const cor = !ligada ? '#f59e0b' : sempre ? '#16a34a' : '#2563eb'
+          return (
+            <div style={{ border: `1px solid ${cor}`, background: `${cor}14`, borderRadius: 10, padding: '10px 12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 800, fontSize: 13.5, color: 'var(--text)' }}>
+                    {!ligada ? '📍 Localização desligada' : sempre ? '📍 Localização ligada' : '📍 Localização só com o app aberto'}
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                    {!ligada
+                      ? 'A loja não consegue ver onde você está pra responder o cliente.'
+                      : !modoRastreio
+                        ? 'Liga sozinha quando você fica online ou pega uma entrega.'
+                        : sempre
+                          ? 'A loja vê onde você está, mesmo com a tela apagada.'
+                          : 'Com a tela apagada a loja perde você. Toque em Permitir sempre.'}
+                  </div>
+                </div>
+                {(!ligada || !sempre) && (
+                  <button type="button" onClick={() => setAvisoRastreio(true)}
+                    style={{ flexShrink: 0, background: cor, border: 'none', color: '#fff', borderRadius: 8, padding: '9px 14px', cursor: 'pointer', fontSize: 13, fontWeight: 800 }}>
+                    {!ligada ? 'Ativar' : 'Permitir sempre'}
+                  </button>
+                )}
+              </div>
+              {ligada && (
+                <button type="button" onClick={() => setAjudaBateria(v => !v)}
+                  style={{ marginTop: 6, background: 'none', border: 'none', padding: 0, color: '#7c3aed', fontSize: 12, fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}>
+                  O celular fecha o app sozinho?
+                </button>
+              )}
+              {ajudaBateria && (
+                <div style={{ marginTop: 6, fontSize: 12.5, color: 'var(--text)', lineHeight: 1.6 }}>
+                  Alguns celulares (Xiaomi, Samsung, Motorola) desligam o app pra economizar bateria. Para não sumir do mapa:
+                  <ol style={{ margin: '4px 0 6px', paddingLeft: 18 }}>
+                    <li>Toque em <strong>Abrir ajustes</strong> abaixo.</li>
+                    <li>Entre em <strong>Bateria</strong> (ou “Economia de bateria”).</li>
+                    <li>Escolha <strong>Sem restrições</strong> (ou “Não otimizar”).</li>
+                    <li>No Xiaomi, ligue também <strong>Início automático</strong>.</li>
+                  </ol>
+                  <button type="button" onClick={abrirAjustesDoApp}
+                    style={{ background: '#7c3aed', border: 'none', color: '#fff', borderRadius: 8, padding: '7px 12px', cursor: 'pointer', fontSize: 12.5, fontWeight: 800 }}>
+                    Abrir ajustes
+                  </button>
+                </div>
+              )}
+            </div>
+          )
+        })()}
+
+        {/* Aviso ANTES do pedido de permissão — a Play exige que o app explique,
+            com as próprias palavras, que a localização é usada com o app fechado. */}
+        {avisoRastreio && (
+          <div style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+            <div style={{ background: 'var(--card, #1a1a2e)', color: 'var(--text)', borderRadius: 14, padding: 20, maxWidth: 420, lineHeight: 1.55 }}>
+              <div style={{ fontWeight: 900, fontSize: 17, marginBottom: 8 }}>📍 Sua localização nas entregas</div>
+              <p style={{ margin: '0 0 8px', fontSize: 14 }}>
+                O <strong>FWC Gestor</strong> coleta a sua localização para mostrar à loja e ao cliente onde você está
+                durante as entregas e enquanto você estiver online esperando entrega,
+                <strong> mesmo com o app fechado ou a tela apagada</strong>.
+              </p>
+              <p style={{ margin: '0 0 14px', fontSize: 13, color: 'var(--text-muted)' }}>
+                Ela só é usada enquanto você está online ou com entrega em andamento, e para quando você fica offline,
+                termina as entregas ou sai do app. Enquanto estiver ligada aparece uma notificação fixa.
+                Na próxima tela, escolha <strong>Permitir o tempo todo</strong> (ou “Sempre”).
+              </p>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                <button type="button" onClick={() => setAvisoRastreio(false)}
+                  style={{ background: 'none', border: '1px solid var(--border, #2a2a3a)', color: 'var(--text)', borderRadius: 8, padding: '9px 14px', cursor: 'pointer', fontSize: 13.5 }}>
+                  Agora não
+                </button>
+                <button type="button" onClick={confirmarAvisoRastreio}
+                  style={{ background: '#16a34a', border: 'none', color: '#fff', borderRadius: 8, padding: '9px 16px', cursor: 'pointer', fontSize: 13.5, fontWeight: 800 }}>
+                  Continuar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {!rastreioNativo && <div style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
           border: `1px solid ${permGps === 'granted' ? '#16a34a' : '#f59e0b'}`,
           background: permGps === 'granted' ? 'rgba(34,197,94,.08)' : 'rgba(245,158,11,.10)',
@@ -1735,7 +1908,7 @@ export default function PainelEntregador() {
               Ativar
             </button>
           )}
-        </div>
+        </div>}
 
         {/* Passo a passo do navegador QUE ELE ESTÁ USANDO. */}
         {ajudaGps && permGps !== 'granted' && (

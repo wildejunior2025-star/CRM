@@ -151,3 +151,107 @@ function instalarBluetoothNativo() {
     Object.defineProperty(navigator, 'bluetooth', { value: bluetooth, configurable: true })
   } catch { /* navegador não deixou — segue sem */ }
 }
+
+// ============================================================================
+// GPS EM SEGUNDO PLANO (app FWC Gestor v2+, plugin @capgo/background-geolocation)
+//
+// No navegador e no app v1 (sem o plugin) nada disto liga: o PainelEntregador
+// segue com o watchPosition de sempre.
+//
+// No app novo, quem manda a posição é o LADO NATIVO, direto pra Edge Function
+// posicao-entregador — continua com a tela apagada (e, no Android, com o app
+// fechado: serviço com notificação fixa). A página só recebe o ponto pra
+// mostrar na tela. A chave de rastreio vem da RPC rastreio_iniciar (mig 0484).
+//
+// Dois modos, já pensando nas corridas estilo Uber (passo 2):
+//   'entrega'    → com pedido: 1 ponto a cada 20 s (o mesmo freio de sempre)
+//   'disponivel' → online esperando corrida: 1 ponto por minuto, pra achar o
+//                  motoboy livre mais perto sem gastar bateria à toa
+// ============================================================================
+
+const RASTREIO_URL = 'https://ycytrsqdvrviihkqfvno.supabase.co/functions/v1/posicao-entregador'
+const MODOS = {
+  entrega:    { minIntervalMs: 20000 },
+  disponivel: { minIntervalMs: 60000 },
+}
+
+export const rastreioNativoDisponivel = () => !!plugin('BackgroundGeolocation')
+
+// { location, backgroundLocation, notification } — backgroundLocation:
+// 'granted'/'always' = "Permitir sempre"; 'when_in_use' = só com o app aberto.
+export async function permissoesRastreio() {
+  const bg = plugin('BackgroundGeolocation')
+  if (!bg) return null
+  try { return await bg.checkPermissions() } catch { return null }
+}
+
+export const temLocalizacaoSempre = (st) =>
+  st?.backgroundLocation === 'granted' || st?.backgroundLocation === 'always'
+
+// Pede na ordem que Android 10+ e iPhone exigem: primeiro "ao usar o app",
+// depois o aviso (notificação fixa no Android 13+), e só então "permitir
+// sempre". Só chamar DEPOIS de mostrar o aviso explicando o porquê (regra da
+// Play: divulgação em destaque antes do pedido de segundo plano).
+export async function pedirPermissoesRastreio() {
+  const bg = plugin('BackgroundGeolocation')
+  if (!bg) return null
+  let st = await bg.requestPermissions({ permissions: ['location'] }).catch(() => null)
+  if (st?.location !== 'granted') return st
+  await bg.requestPermissions({ permissions: ['notification'] }).catch(() => null)
+  st = await bg.requestPermissions({ permissions: ['backgroundLocation'] }).catch(() => st)
+  return st
+}
+
+// Android às vezes não mostra a caixinha de "permitir sempre" e manda pros
+// Ajustes do app; Xiaomi/Samsung ainda escondem a bateria lá dentro.
+export async function abrirAjustesDoApp() {
+  const bg = plugin('BackgroundGeolocation')
+  if (bg) await bg.openSettings().catch(() => {})
+}
+
+let rastreioAtual = null // { modo, token }
+
+// Liga (ou troca de modo). aoPosicao recebe { lat, lng, precisao, velocidade, direcao }
+// enquanto a página estiver viva — só pra tela; quem grava é o nativo.
+export async function iniciarRastreio({ modo, token, aoPosicao, aoErro }) {
+  const bg = plugin('BackgroundGeolocation')
+  if (!bg || !MODOS[modo] || !token) return false
+  if (rastreioAtual?.modo === modo && rastreioAtual?.token === token) return true
+  // Para antes sempre: pode ter ficado um serviço rodando de antes (o Android
+  // reinicia sozinho com o app fechado) ou ser só troca de modo.
+  await bg.stop().catch(() => {})
+  rastreioAtual = { modo, token }
+  try {
+    await bg.start({
+      backgroundTitle: 'FWC Gestor',
+      backgroundMessage: modo === 'entrega'
+        ? 'Compartilhando sua localização com a loja durante a entrega.'
+        : 'Você está online: a loja vê onde você está.',
+      requestPermissions: false,
+      stale: false,
+      distanceFilter: 0,
+      networkFallback: true,
+      url: `${RASTREIO_URL}?modo=${modo}`,
+      headers: { 'x-rastreio-token': token },
+      minIntervalMs: MODOS[modo].minIntervalMs,
+    }, (loc, err) => {
+      if (err) { aoErro?.(err); return }
+      if (!loc) return
+      aoPosicao?.({
+        lat: loc.latitude, lng: loc.longitude, precisao: loc.accuracy,
+        velocidade: loc.speed, direcao: loc.bearing,
+      })
+    })
+    return true
+  } catch (e) {
+    rastreioAtual = null
+    aoErro?.(e)
+    return false
+  }
+}
+
+export async function pararRastreio() {
+  const bg = plugin('BackgroundGeolocation')
+  rastreioAtual = null
+  if (bg) await bg.stop().catch(() => {})
+}
