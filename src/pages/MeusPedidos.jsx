@@ -83,7 +83,7 @@ export default function MeusPedidos() {
     <div style={{ minHeight: '100vh', background: '#0f0f1a' }}>
       <header style={{
         display: 'flex', alignItems: 'center', gap: 10,
-        padding: '14px 16px', background: '#16161f', borderBottom: '1px solid rgba(255,255,255,.08)',
+        padding: '14px 16px', paddingTop: 'calc(14px + env(safe-area-inset-top, 0px))', background: '#16161f', borderBottom: '1px solid rgba(255,255,255,.08)',
         position: 'sticky', top: 0, zIndex: 10,
       }}>
         <button type="button" onClick={() => navigate(-1)} aria-label="Voltar"

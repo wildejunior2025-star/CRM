@@ -417,7 +417,7 @@
   background: var(--dl-bg);
   border-bottom: 1px solid var(--dl-border);
   position: sticky;
-  top: 65px;
+  top: calc(65px + env(safe-area-inset-top, 0px));
   z-index: 90;
   overflow-x: auto;
   scrollbar-width: none;
@@ -493,7 +493,7 @@
   padding: 8px 0;
   border-bottom: 1px solid var(--dl-border);
   position: sticky;
-  top: 117px;
+  top: calc(117px + env(safe-area-inset-top, 0px));
   background: var(--dl-bg);
   z-index: 10;
   letter-spacing: -0.01em;
@@ -1512,3 +1512,8 @@
 .dloja-modo-enc--grande .dloja-modo-enc-btn small { display: block; font-size: 13.5px; color: rgba(255,255,255,.92); }
 @keyframes dloja-modo-pulsa { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.025); } }
 @media (prefers-reduced-motion: reduce) { .dloja-modo-enc--grande .dloja-modo-enc-btn { animation: none; } }
+
+
+/* App no iPhone (viewport-fit=cover): o topo passa por baixo do relogio/bateria
+   e o botao nao pega toque (20/12/2026). Fora do iPhone o valor e 0. */
+.dloja-header { padding-top: env(safe-area-inset-top, 0px); }

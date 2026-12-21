@@ -1437,7 +1437,7 @@ export default function DeliveryLoja() {
       {/* ── Busca flutuante (fixa no topo ao rolar) ── */}
       <div className="dloja-searchbar" style={{
         position: 'sticky', top: 0, zIndex: 30,
-        padding: '10px 12px', borderBottom: '1px solid var(--dl-border)',
+        padding: '10px 12px', paddingTop: 'calc(10px + env(safe-area-inset-top, 0px))', borderBottom: '1px solid var(--dl-border)',
       }}>
         <div style={{ position: 'relative', maxWidth: 720, margin: '0 auto' }}>
           <span style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--dl-text-muted)', pointerEvents: 'none' }}>

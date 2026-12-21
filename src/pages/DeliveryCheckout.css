@@ -649,3 +649,8 @@
   .dco-field { gap: 4px; }
   .dco-input { padding: 8px 10px; }
 }
+
+
+/* App no iPhone (viewport-fit=cover): o topo passa por baixo do relogio/bateria
+   e o botao nao pega toque (20/12/2026). Fora do iPhone o valor e 0. */
+.dco-header { padding-top: env(safe-area-inset-top, 0px); }

@@ -299,3 +299,8 @@
   color: #64748b;
   margin: 0;
 }
+
+
+/* App no iPhone (viewport-fit=cover): o topo passa por baixo do relogio/bateria
+   e o botao nao pega toque (20/12/2026). Fora do iPhone o valor e 0. */
+.dl-header { padding-top: env(safe-area-inset-top, 0px); }
