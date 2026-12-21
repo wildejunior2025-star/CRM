@@ -73,17 +73,28 @@ const AUTO_CONCLUIR_ENTREGA_MS = 6 * 60 * 60 * 1000 // 6 horas
 // Status que encerram o ciclo — pedido sai do painel
 const STATUS_FINALIZADOS = new Set(['entregue', 'cancelado'])
 
-// Pedido com PIX que NUNCA foi pago (venceu os 10 min, ou o próprio cliente
-// desistiu e refez). A loja nunca chegou a ver esse pedido — ele ficava no
-// "aguardando pagamento", fora do painel — então aparecer depois na lista de
-// cancelados só gera pergunta sem resposta ("que pedido cancelado é esse?").
+// Pedido com PIX que NUNCA foi pago (venceu o prazo, ou o próprio cliente
+// desistiu). Aparece em Cancelados com o aviso "Não pagou o Pix", pra loja
+// chamar o cliente e reativar cobrando na entrega (RPC reativar_pix_nao_pago).
 // O motivo vem do cron `cancelar-pix-expirados` e da tela do cliente.
-// Se o cliente CHEGOU a pagar (mesmo já estornado), aparece: ele vai cobrar.
 const chegouAPagar = (p) => ['pago', 'reembolsado'].includes(p?.pix_status)
   || ['approved', 'refunded'].includes(p?.mp_payment_status)
 const ehPixNaoPago = (p) => p?.status === 'cancelado'
   && !chegouAPagar(p)
   && /^(PIX expirado|Cliente desistiu do PIX)/i.test(String(p?.motivo_cancelamento ?? ''))
+
+// O mesmo cliente fez outro pedido depois deste? (pra não entregar dois)
+const fimDoTelefone = (t) => String(t ?? '').replace(/\D/g, '').slice(-8)
+const jaPediuDeNovo = (p, lista) => {
+  const tel = fimDoTelefone(p.cliente_telefone)
+  return !!tel && lista.some(o => o.id !== p.id && o.status !== 'cancelado'
+    && o.created_at > p.created_at && fimDoTelefone(o.cliente_telefone) === tel)
+}
+
+const FORMAS_REATIVAR = [
+  ['dinheiro', 'Dinheiro'], ['pix_entrega', 'Pix na entrega'],
+  ['debito', 'Débito'], ['credito', 'Crédito'],
+]
 
 // Progressão de status por tipo de entrega
 const PROXIMO_STATUS = {
@@ -5831,7 +5842,7 @@ function ModalEscolherMotoboy({ pedido, entregadores = [], onEscolher, onCancela
   )
 }
 
-function CardMini({ pedido, onClick, onExpirado, onAvancar, onVoltar, onAtribuir, entregadores = [] }) {
+function CardMini({ pedido, onClick, onExpirado, onAvancar, onVoltar, onAtribuir, entregadores = [], pediuDeNovo = false }) {
   const oc = ORIGEM_CONFIG[pedido.origem] ?? ORIGEM_CONFIG.cardapio
   const itens = Array.isArray(pedido.itens) ? pedido.itens : []
   const qtdItens = itens.reduce((s, i) => s + Number(i.qtd ?? i.quantidade ?? 1), 0)
@@ -5902,6 +5913,12 @@ function CardMini({ pedido, onClick, onExpirado, onAvancar, onVoltar, onAtribuir
           </span>
         )}
         <span className="pp-mini-badge" style={{ background: oc.bg, color: oc.color }}>{oc.label}</span>
+        {ehPixNaoPago(pedido) && (
+          <span className="pp-mini-badge" style={{ background: '#d97706', color: '#fff' }}>Não pagou o Pix</span>
+        )}
+        {pediuDeNovo && (
+          <span className="pp-mini-badge" style={{ background: 'rgba(22,163,74,.18)', color: '#16a34a' }}>já pediu de novo</span>
+        )}
         <span className="pp-mini-itens">{qtdItens} {qtdItens === 1 ? 'item' : 'itens'}</span>
         {isRetirada && <span className="pp-mini-itens">{pedido.origem === 'balcao' ? 'Balcão' : 'Retirada'}</span>}
         {entregadorNome && <span className="pp-mini-itens">🛵 {entregadorNome}</span>}
@@ -8714,7 +8731,6 @@ export default function PainelPedidos() {
       .limit(100)
     const juntos = new Map([...(data || []), ...(pagos || [])].map(p => [p.id, p]))
     setHistorico([...juntos.values()]
-      .filter(p => !ehPixNaoPago(p))
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at)))
     setLoadingHist(false)
   }, [empresa])
@@ -8867,7 +8883,7 @@ export default function PainelPedidos() {
     const vistos = new Set()
     const cancelados = [...todos.filter(p => p.status === 'cancelado'), ...(canc || [])]
       .filter(p => !vistos.has(p.id) && vistos.add(p.id))
-    setCanceladosHoje(cancelados.filter(p => !ehPixNaoPago(p)))
+    setCanceladosHoje(cancelados)
 
     // G3 — mesas (comandas) com conta fechada hoje também entram nos concluídos
     const { data: mesas } = await supabase
@@ -11079,6 +11095,8 @@ export default function PainelPedidos() {
             if (STATUS_FINALIZADOS.has(novo.status)) {
               // Pedido finalizado — remove do painel
               setPedidos(prev => prev.filter(p => p.id !== novo.id))
+              // PIX que venceu entra em Cancelados na hora, sem atualizar a tela.
+              if (ehPixNaoPago(novo)) carregarConcluidosHoje()
             } else if (novo.status !== 'aguardando_pagamento') {
               setPedidos(prev => {
                 const jaEstaNopainel = prev.some(p => p.id === novo.id)
@@ -11288,6 +11306,21 @@ export default function PainelPedidos() {
     if (novoStatus === 'entregue') carregarConcluidosHoje()
 
     notificarCliente(id, novoStatus)
+  }
+
+  // PIX não pago: a loja falou com o cliente e vai cobrar na entrega.
+  const [reativando, setReativando] = useState(false)
+  async function reativarPedido(p, forma, rotulo) {
+    if (reativando) return
+    if (!window.confirm(`Reativar o pedido de ${p.cliente_nome || "cliente"} e cobrar ${fmt(p.total)} na entrega (${rotulo})?`)) return
+    setReativando(true)
+    const { error } = await supabase.rpc("reativar_pix_nao_pago", { p_pedido: p.id, p_forma: forma })
+    if (error) { setReativando(false); window.alert(error.message); return }
+    const { data: novo } = await supabase.from("pedidos_delivery").select("*").eq("id", p.id).single()
+    setReativando(false)
+    setPedidoDetalhe(null)
+    await Promise.all([carregarPedidos(), carregarConcluidosHoje()])
+    if (novo && deveAutoImprimir() && !fwcImprimeRef.current) autoImprimirPedido(novo)
   }
 
   // Voltar um passo (avançou errado / quer trocar) — correção interna, NÃO avisa
@@ -12071,7 +12104,8 @@ export default function PainelPedidos() {
                   count={canceladosHojeView.length}
                   vazio="Nenhum cancelado hoje">
                   {canceladosHojeView.map(p => (
-                    <CardMini key={p.id} pedido={p} entregadores={entregadores} onClick={() => setPedidoDetalhe(p)} />
+                    <CardMini key={p.id} pedido={p} entregadores={entregadores} onClick={() => setPedidoDetalhe(p)}
+                      pediuDeNovo={ehPixNaoPago(p) && jaPediuDeNovo(p, [...pedidos, ...concluidosHoje])} />
                   ))}
                 </Coluna>
               )}
@@ -12241,6 +12275,31 @@ export default function PainelPedidos() {
               onEmitirNfce={handleEmitirNfce}
               nfceEmitindo={nfceEmitindo}
             />
+            {(() => {
+              const p = canceladosHoje.find(x => x.id === pedidoDetalhe.id)
+              if (!p || !ehPixNaoPago(p)) return null
+              return (
+                <div style={{ background: `var(--surface, #1c1c28)`, border: `2px solid #d97706`, borderRadius: 12, padding: 12, marginTop: 8 }}>
+                  <div style={{ fontWeight: 800, color: `var(--text)`, fontSize: 14 }}>O cliente não pagou o Pix</div>
+                  {jaPediuDeNovo(p, [...pedidos, ...concluidosHoje]) && (
+                    <div style={{ color: `#d97706`, fontSize: 12, fontWeight: 700, marginTop: 4 }}>
+                      Atenção: este cliente já fez outro pedido depois deste.
+                    </div>
+                  )}
+                  <div style={{ color: `var(--text-muted)`, fontSize: 12, margin: `4px 0 8px` }}>
+                    Falou com o cliente? Reative e cobre na entrega:
+                  </div>
+                  <div style={{ display: `grid`, gridTemplateColumns: `1fr 1fr`, gap: 6 }}>
+                    {FORMAS_REATIVAR.map(([forma, rotulo]) => (
+                      <button key={forma} type="button" disabled={reativando} onClick={() => reativarPedido(p, forma, rotulo)}
+                        style={{ padding: `10px 6px`, borderRadius: 8, border: `none`, background: `#16a34a`, color: `#fff`, fontWeight: 700, cursor: `pointer`, opacity: reativando ? 0.6 : 1 }}>
+                        {rotulo}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )
+            })()}
           </div>
         </div>
       )}
@@ -12649,6 +12708,9 @@ export default function PainelPedidos() {
                         </span>
                         {p.status === 'cancelado' && chegouAPagar(p) && (
                           <span style={{ fontSize: 10, fontWeight: 700, marginLeft: 6, color: '#16a34a' }}>cliente tinha pago</span>
+                        )}
+                        {ehPixNaoPago(p) && (
+                          <span style={{ fontSize: 10, fontWeight: 700, marginLeft: 6, color: '#d97706' }}>não pagou o Pix</span>
                         )}
                       </div>
                       <button type="button" onClick={() => reimprimirPedido(p)} title="Reimprimir cupom"

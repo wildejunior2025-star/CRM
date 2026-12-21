@@ -733,7 +733,7 @@ async function processar(body: any) {
   let extras: string[] = []
   let pixQr = ""
   let pixNumero = ""
-  let pixMinutos = 27
+  let pixMinutos = 7
   try {
     const res = await fetch(`${SUPABASE_URL}/functions/v1/whatsapp-webhook`, {
       method: "POST",

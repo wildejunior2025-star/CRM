@@ -141,7 +141,7 @@ function soAbrindoConversa(txt: string): boolean {
 // Minutos que faltam pro PIX vencer (o prazo muda perto de fechar).
 function minutosDoPix(expira: unknown): number {
   const t = new Date(String(expira ?? "")).getTime()
-  return Number.isNaN(t) ? 27 : Math.max(1, Math.round((t - Date.now()) / 60000))
+  return Number.isNaN(t) ? 7 : Math.max(1, Math.round((t - Date.now()) / 60000))
 }
 
 async function handleAtualizar_carrinho(
