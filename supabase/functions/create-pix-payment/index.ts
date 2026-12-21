@@ -1,4 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { carregarExcecoes, comoFicaNoDia, hojeNaLoja } from '../_shared/respostaSemIA.ts'
+import { PRAZO_PIX_MIN, prazoPixEmMinutos } from '../_shared/prazoPix.ts'
 
 const MP_ACCESS_TOKEN   = Deno.env.get('MP_ACCESS_TOKEN')!
 const MP_CLIENT_ID      = Deno.env.get('MP_CLIENT_ID') ?? '736904729861760'
@@ -99,7 +101,7 @@ async function mandarPixNoWhatsapp(
     }
 
     // SEM FILA e SEM espera entre as duas: isto não é disparo, é resposta ao
-    // que o cliente acabou de fazer no site, e o relógio de 7 minutos já está
+    // que o cliente acabou de fazer no site, e o relógio do prazo já está
     // correndo. Segurar o código pra "parecer humano" seria perder a venda.
     const phoneHist = phone.length === 13 ? phone.slice(0, 4) + phone.slice(5) : phone
     const gravar = (texto: string, erro: string | null) =>
@@ -303,7 +305,7 @@ Deno.serve(async (req) => {
     }
     const valorQr = partes ? valorPix! : totalCobrar
 
-    // MP exige mínimo 30 min para PIX — nosso cron cancela internamente aos 7 min (pix_expira_em)
+    // MP exige mínimo 30 min para PIX — quem cancela no prazo é a gente (pix_expira_em: 27 min, ou 7 perto de fechar)
     const expiration = new Date(Date.now() + 30 * 60 * 1000).toISOString()
 
     // Token da loja (marketplace) + comissão da plataforma. Fallback: conta central.
@@ -359,7 +361,27 @@ Deno.serve(async (req) => {
     // Insere pedido no banco com status aguardando_pagamento
     const supabase = supabaseSrv
     // Prazo que vale pro cliente: é o que as telas contam e o cron cancela.
-    const pixExpira = new Date(Date.now() + 7 * 60 * 1000).toISOString()
+    let minutosPrazo = PRAZO_PIX_MIN
+    // Pedido agendado não depende de a loja estar fechando agora.
+    if (!pedido.agendado_para) {
+      try {
+        const { data: loja } = await supabase.from('empresas')
+          .select('horarios_funcionamento, feriados_fecha, horario_abertura, horario_fechamento')
+          .eq('id', pedido.empresa_id).maybeSingle()
+        if (loja) {
+          const excecoes = await carregarExcecoes(supabase, String(pedido.empresa_id))
+          const dia = comoFicaNoDia(hojeNaLoja(), loja, excecoes)
+          let periodos = dia.periodos
+          if (!periodos.length && loja.horario_abertura && loja.horario_fechamento) {
+            periodos = [{ i: String(loja.horario_abertura), f: String(loja.horario_fechamento) }]
+          }
+          const hm = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Fortaleza', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date())
+          const [h, m] = hm.split(':').map(Number)
+          minutosPrazo = prazoPixEmMinutos(h * 60 + m, dia.aberto, periodos)
+        }
+      } catch (e) { console.error('[pix] prazo:', String(e).slice(0, 200)) }
+    }
+    const pixExpira = new Date(Date.now() + minutosPrazo * 60 * 1000).toISOString()
 
     const { data: order, error: dbErr } = await supabase
       .from('pedidos_delivery')

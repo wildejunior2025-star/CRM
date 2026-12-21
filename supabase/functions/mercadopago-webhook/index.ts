@@ -298,7 +298,7 @@ Deno.serve(async (req) => {
                   headers: { 'Content-Type': 'application/json', apikey: EVOLUTION_API_KEY },
                   body: JSON.stringify({
                     number: phoneWpp,
-                    text: `⚠️ *Ops! O PIX chegou fora do tempo.*\n\nO pedido *#${canc.numero_pedido}* já tinha sido cancelado porque o pagamento passou do prazo, então *estornamos o valor pra você* (cai de volta na sua conta em alguns minutos).\n\nSe ainda quiser o pedido, é só chamar aqui que a gente refaz rapidinho! 😊`,
+                    text: `⚠️ *Ops! O PIX chegou fora do tempo.*\n\nO pedido${canc.numero_pedido ? ` *#${canc.numero_pedido}*` : ""} já tinha sido cancelado porque o pagamento passou do prazo, então *estornamos o valor pra você* (cai de volta na sua conta em alguns minutos).\n\nSe ainda quiser o pedido, é só chamar aqui que a gente refaz rapidinho! 😊`,
                   }),
                 })
               }
@@ -365,7 +365,7 @@ Deno.serve(async (req) => {
             headers: { 'Content-Type': 'application/json', apikey: EVOLUTION_API_KEY },
             body: JSON.stringify({
               number: phoneWpp,
-              text: `⚠️ O PIX do pedido *#${pedido.numero_pedido}* não foi confirmado e o pedido foi cancelado.\n\nSe quiser tentar novamente é só chamar aqui! 😊`,
+              text: `⚠️ O PIX do ${pedido.numero_pedido ? `pedido *#${pedido.numero_pedido}*` : "seu pedido"} não foi confirmado e o pedido foi cancelado.\n\nSe quiser tentar novamente é só chamar aqui! 😊`,
             }),
           })
         }

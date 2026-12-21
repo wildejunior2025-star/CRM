@@ -130,6 +130,11 @@ function PixScreen({ pixData, onConcluido }) {
           }}>
             {restante > 0 ? `Expira em ${m}:${s}` : 'QR Code expirado — refaça o pedido'}
           </span>
+          {restante > 0 && (
+            <p style={{ margin: '8px 0 0', fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>
+              ⚠️ Seu pedido ainda NÃO está sendo preparado. Ele só começa depois que o pagamento for confirmado.
+            </p>
+          )}
         </div>
 
         {/* Copia e Cola */}

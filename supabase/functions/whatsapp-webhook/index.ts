@@ -138,6 +138,12 @@ function soAbrindoConversa(txt: string): boolean {
 
 // ── handleAtualizar_carrinho ─────────────────────────────────────────────────
 // Usa PATCH (update) + POST (insert) separados — upsert via on_conflict tem falhas intermitentes
+// Minutos que faltam pro PIX vencer (o prazo muda perto de fechar).
+function minutosDoPix(expira: unknown): number {
+  const t = new Date(String(expira ?? "")).getTime()
+  return Number.isNaN(t) ? 27 : Math.max(1, Math.round((t - Date.now()) / 60000))
+}
+
 async function handleAtualizar_carrinho(
   _supabase: ReturnType<typeof createClient>,
   empresaId: string,
@@ -2602,7 +2608,7 @@ async function handleFecharPedido(
   catalogoProdutos: any[] = [],
   precoOpcaoMap: Record<string, number> = {},
   regrasOpcao: RegrasOpcao = {}
-): Promise<{ mensagemExtra: string; acaoPromise: Promise<any>; pixCode?: string; pixQrBase64?: string; pixNumero?: string; bloqueioMensagem?: string }> {
+): Promise<{ mensagemExtra: string; acaoPromise: Promise<any>; pixCode?: string; pixQrBase64?: string; pixNumero?: string; pixMinutos?: number; bloqueioMensagem?: string }> {
   console.log(`[Pedido] fechando para ${phone}, pgto: ${acao.forma_pagamento}`)
   try {
     // Re-fetch carrinho se vazio (pode ser sobrescrito por buscar_cep ou outro upsert)
@@ -2925,7 +2931,7 @@ async function handleFecharPedido(
           body: JSON.stringify({
             number: phone, mediatype: "image",
             media: `data:image/png;base64,${pixData.qr_code_base64}`,
-            caption: `📱 *QR Code PIX — Pedido #${pixData.numero_pedido ?? ""}*\n\n⏳ Você tem *7 minutos* para pagar.`,
+            caption: `📱 *QR Code PIX*\n\n⏳ Você tem *${minutosDoPix(pixData.expires_at)} minutos* para pagar.\n\n⚠️ Seu pedido *ainda não está sendo preparado*. Ele só começa depois que o pagamento for confirmado.`,
           }),
         }).catch(e => console.error("[PIX] sendMedia erro:", e))
       }
@@ -2936,6 +2942,7 @@ async function handleFecharPedido(
         pixCode: pixData.qr_code,
         pixQrBase64: ehCloud ? pixData.qr_code_base64 : undefined,
         pixNumero: String(pixData.numero_pedido ?? ""),
+        pixMinutos: minutosDoPix(pixData.expires_at),
       }
     }
 
@@ -5483,6 +5490,7 @@ ACAO: {"tipo": "pausar_bot", "motivo": "descrição curta do porquê"}
     // ele volta na resposta em vez de sair por aqui.
     let pixQrParaCloud = ""
     let pixNumeroParaCloud = ""
+    let pixMinutosParaCloud = 0
 
     if (acaoMatch) {
       // Só corta pelo "ACAO:" quando foi ele que casou — no formato resgatado o
@@ -5722,7 +5730,7 @@ ACAO: {"tipo": "pausar_bot", "motivo": "descrição curta do porquê"}
             resposta    = resultado.mensagemExtra
             acaoPromise = resultado.acaoPromise
             if (resultado.pixCode) extraMsgs.push(resultado.pixCode)
-            if (resultado.pixQrBase64) { pixQrParaCloud = resultado.pixQrBase64; pixNumeroParaCloud = resultado.pixNumero ?? "" }
+            if (resultado.pixQrBase64) { pixQrParaCloud = resultado.pixQrBase64; pixNumeroParaCloud = resultado.pixNumero ?? ""; pixMinutosParaCloud = resultado.pixMinutos ?? 0 }
           }
 
         } else if (acao.tipo === "chamar_atendente") {
@@ -5890,7 +5898,7 @@ ACAO: {"tipo": "pausar_bot", "motivo": "descrição curta do porquê"}
           acaoPromise = resultado.acaoPromise
           if (resultado.mensagemExtra) resposta = resultado.mensagemExtra
           if (resultado.pixCode) extraMsgs.push(resultado.pixCode)
-          if (resultado.pixQrBase64) { pixQrParaCloud = resultado.pixQrBase64; pixNumeroParaCloud = resultado.pixNumero ?? "" }
+          if (resultado.pixQrBase64) { pixQrParaCloud = resultado.pixQrBase64; pixNumeroParaCloud = resultado.pixNumero ?? ""; pixMinutosParaCloud = resultado.pixMinutos ?? 0 }
         }
       }
     }
@@ -6554,7 +6562,7 @@ ACAO: {"tipo": "pausar_bot", "motivo": "descrição curta do porquê"}
         // extraMsgs vinha SÓ no caminho do Evolution: na Meta o código PIX era
         // montado, empurrado pra cá e morria aqui. O cliente via "⬇️ Código
         // PIX:" e nada embaixo — pedido fechado, pagamento impossível.
-        JSON.stringify({ ok: true, resposta, extraMsgs, pixQr: pixQrParaCloud, pixNumero: pixNumeroParaCloud, _debug: { clienteNome, clienteAchado: !!cliente, clienteId: cliente?.id ?? null, enderecoCliente, profileGlobal, phoneLocal, phoneLocalNo9 } }),
+        JSON.stringify({ ok: true, resposta, extraMsgs, pixQr: pixQrParaCloud, pixNumero: pixNumeroParaCloud, pixMinutos: pixMinutosParaCloud, _debug: { clienteNome, clienteAchado: !!cliente, clienteId: cliente?.id ?? null, enderecoCliente, profileGlobal, phoneLocal, phoneLocalNo9 } }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       )
     }

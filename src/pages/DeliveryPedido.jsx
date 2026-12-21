@@ -604,6 +604,9 @@ function PrazoPix({ pedido, voltarPara, children }) {
           {relogio}
         </div>
         <div style={{ fontSize: 13.5, fontWeight: 700 }}>Depois disso o pedido é cancelado.</div>
+        <div style={{ fontSize: 14, fontWeight: 900, marginTop: 10, lineHeight: 1.4 }}>
+          ⚠️ Seu pedido ainda NÃO está sendo preparado. Ele só começa depois que o pagamento for confirmado.
+        </div>
       </div>
       {children}
     </>

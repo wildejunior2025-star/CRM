@@ -733,6 +733,7 @@ async function processar(body: any) {
   let extras: string[] = []
   let pixQr = ""
   let pixNumero = ""
+  let pixMinutos = 27
   try {
     const res = await fetch(`${SUPABASE_URL}/functions/v1/whatsapp-webhook`, {
       method: "POST",
@@ -751,6 +752,7 @@ async function processar(body: any) {
     extras = Array.isArray(data?.extraMsgs) ? data.extraMsgs.filter(Boolean) : []
     pixQr = String(data?.pixQr ?? "")
     pixNumero = String(data?.pixNumero ?? "")
+    if (Number(data?.pixMinutos) > 0) pixMinutos = Number(data.pixMinutos)
     // Loja fechada: o cérebro salva a mensagem mas não a devolve no corpo — busca a última do bot
     if (!resposta && data?.fechado) {
       const { data: ult } = await supabase
@@ -776,7 +778,7 @@ async function processar(body: any) {
     if (idMidia) {
       await enviarImagem(
         phoneNumberId, from, idMidia,
-        `📱 *QR Code PIX — Pedido #${pixNumero}*\n\n⏳ Você tem *5 minutos* para pagar.`,
+        `📱 *QR Code PIX${pixNumero ? ` — Pedido #${pixNumero}` : ""}*\n\n⏳ Você tem *${pixMinutos} minutos* para pagar.\n\n⚠️ Seu pedido *ainda não está sendo preparado*. Ele só começa depois que o pagamento for confirmado.`,
         token,
       )
     }
