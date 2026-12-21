@@ -179,6 +179,14 @@ async function sincronizarLoja(sb: any, getToken: GetToken, cfg: any, dias: numb
     }
   }
 
+  // Tempo acabou antes de buscar QUALQUER semana: não pode ficar "ok" — senão a
+  // repescagem pula a loja e ela fica dias sem dado novo (Zebu, 13–21/12).
+  // Como "erro", a próxima rodada começa por ela.
+  if (res.status === "ok" && res.semanas_liquidacao === 0 && res.semanas_pendentes > 0) {
+    res.status = "erro"
+    res.erro = "O tempo da rodada acabou antes de chegar nesta loja — vai primeiro na próxima."
+  }
+
   const aviso = res.status === "ok" && res.descartados
     ? `${res.descartados} registro(s) do iFood vieram incompletos e ficaram de fora.`
     : res.status === "ok" && res.semanas_pendentes
