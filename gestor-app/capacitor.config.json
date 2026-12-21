@@ -14,7 +14,8 @@
   },
   "android": {
     "allowMixedContent": false,
-    "backgroundColor": "#000000"
+    "backgroundColor": "#000000",
+    "useLegacyBridge": true
   },
   "plugins": {
     "SplashScreen": {
