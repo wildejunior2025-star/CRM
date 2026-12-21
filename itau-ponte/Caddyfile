@@ -8,7 +8,7 @@
 #   3. devolve a resposta da função ao Itaú.
 #
 # CAs (só a parte PÚBLICA, nenhuma chave aqui):
-#   ca/homologacao.pem → CA de TESTE da FWC (+ a do Itaú quando chegar)
+#   ca/homologacao.pem → CA de TESTE da FWC + CA do Itaú (raiz Itau-R0650 e STS-S0654, enviada pela Hellen em 18/12)
 #   ca/producao.pem    → "cadeado sem chave" até chegar a CA do Itaú: ninguém passa.
 #
 # Fly faz só repasse de TCP (sem abrir o TLS): o certificado do Itaú chega
@@ -76,7 +76,9 @@ itau.fwcinter.com {
 # e a saída tem IP fixo). Sem certificado de cliente; só entra com a senha da ponte.
 #   /{ambiente}/token      → token OAuth do Itaú
 #   /{ambiente}/pix/...    → API Pix (regulatorio-pix/v2)
-# ENQUANTO o Itaú não mandar o certificado e os endereços de homologação, responde 503.
+# Homologação (Hellen, 18/12): token https://sts.rdhi.com.br/api/oauth/token
+#                              API   https://pix-pj.api.hom.itau.com/regulatorio-pix/v2
+# ENQUANTO o Itaú não mandar as credenciais e o certificado da FWC, responde 503.
 itau-saida.fwcinter.com {
 	@sem_senha not header x-ponte-segredo {$PONTE_SEGREDO}
 	respond @sem_senha "nao autorizado" 401
