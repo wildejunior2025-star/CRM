@@ -134,11 +134,16 @@ function Md({ texto }) {
 // Usa a leitura em voz alta do navegador/celular: não custa nada e funciona no
 // iPhone e no Android. O texto vai em pedaços curtos porque o Safari corta
 // falas longas no meio.
+const CHAVE_VEL = 'escritorio_voz_vel'
+const VELS = [1, 1.25, 1.5, 2]
+function velSalva() { try { const n = parseFloat(localStorage.getItem(CHAVE_VEL)); return VELS.includes(n) ? n : 1 } catch { return 1 } }
+const fmtVel = (n) => String(n).replace('.', ',') + 'x'
 const voz = {
   atual: null, pausado: false, ouvintes: new Set(),
+  partes: [], idx: 0, rodada: 0, vel: velSalva(),
   avisar() { voz.ouvintes.forEach(f => f()) },
   assinar(f) { voz.ouvintes.add(f); return () => voz.ouvintes.delete(f) },
-  estado() { return voz.atual ? voz.atual + (voz.pausado ? ':p' : '') : '' },
+  estado() { return (voz.atual ? voz.atual + (voz.pausado ? ':p' : '') : '') + '#' + voz.vel },
 }
 const temVoz = typeof window !== 'undefined' && 'speechSynthesis' in window
 
@@ -167,6 +172,7 @@ function SeletorVoz() {
   const [vozes, setVozes] = useState(vozesPt)
   const [escolhida, setEscolhida] = useState(() => melhorVoz()?.name || '')
   const [aberto, setAberto] = useState(false)
+  const [vel, setVel] = useState(voz.vel)
   useEffect(() => {
     if (!temVoz) return
     const att = () => { setVozes(vozesPt()); setEscolhida(e => e || melhorVoz()?.name || '') }
@@ -185,6 +191,12 @@ function SeletorVoz() {
       <button className="esc-btn" onClick={() => setAberto(a => !a)}>🔊 Voz da leitura</button>
       {aberto && (
         <div className="esc-voz-menu">
+          <b>Velocidade</b>
+          <div style={{ display: 'flex', gap: 6, margin: '6px 0 10px', flexWrap: 'wrap' }}>
+            {VELS.map(n => (
+              <button key={n} className={'esc-voz-item' + (n === vel ? ' on' : '')} style={{ flex: 1, justifyContent: 'center' }} onClick={() => { mudarVel(n); setVel(n) }}>{fmtVel(n)}</button>
+            ))}
+          </div>
           <b>Escolha a voz</b>
           <div className="esc-dica">Toque numa voz para ouvir o teste. Ela fica salva neste aparelho.</div>
           {vozes.length
@@ -227,33 +239,45 @@ function pedacos(texto) {
   }
   return saida
 }
-function falar(id, md) {
+function falarPartes(id, partes, inicio = 0) {
   const s = window.speechSynthesis
   s.cancel()
-  const partes = pedacos(textoFalado(md))
   if (!partes.length) return
   const v = melhorVoz()
-  voz.atual = id; voz.pausado = false; voz.avisar()
-  partes.forEach((p, i) => {
+  const rodada = ++voz.rodada
+  voz.atual = id; voz.pausado = false; voz.partes = partes; voz.idx = inicio; voz.avisar()
+  const fim = () => { if (voz.rodada === rodada) { voz.atual = null; voz.pausado = false; voz.avisar() } }
+  partes.slice(inicio).forEach((p, k) => {
+    const i = inicio + k
     const u = new SpeechSynthesisUtterance(p)
-    u.lang = 'pt-BR'; if (v) u.voice = v; u.rate = 1.05
-    if (i === partes.length - 1) u.onend = () => { if (voz.atual === id) { voz.atual = null; voz.pausado = false; voz.avisar() } }
-    u.onerror = () => { if (voz.atual === id && i === partes.length - 1) { voz.atual = null; voz.avisar() } }
+    u.lang = 'pt-BR'; if (v) u.voice = v; u.rate = 1.05 * voz.vel
+    u.onstart = () => { if (voz.rodada === rodada) voz.idx = i }
+    if (i === partes.length - 1) { u.onend = fim; u.onerror = fim }
     s.speak(u)
   })
 }
-function pararVoz() { window.speechSynthesis.cancel(); voz.atual = null; voz.pausado = false; voz.avisar() }
+function falar(id, md) { falarPartes(id, pedacos(textoFalado(md))) }
+// Troca a velocidade; se estiver lendo, recomeça do trecho atual já na nova velocidade.
+function mudarVel(n) {
+  voz.vel = n
+  try { localStorage.setItem(CHAVE_VEL, String(n)) } catch { /* sem armazenamento */ }
+  if (voz.atual) falarPartes(voz.atual, voz.partes, voz.idx)
+  else voz.avisar()
+}
+function proximaVel() { mudarVel(VELS[(VELS.indexOf(voz.vel) + 1) % VELS.length]) }
+function pararVoz() { voz.rodada++; window.speechSynthesis.cancel(); voz.atual = null; voz.pausado = false; voz.avisar() }
 function pausarVoz() { window.speechSynthesis.pause(); voz.pausado = true; voz.avisar() }
 function retomarVoz() { window.speechSynthesis.resume(); voz.pausado = false; voz.avisar() }
 
 function BotaoOuvir({ id, texto, mini = true }) {
-  const est = useSyncExternalStore(voz.assinar, voz.estado)
+  useSyncExternalStore(voz.assinar, voz.estado)
   if (!temVoz || !texto) return null
-  const este = est.startsWith(id)
+  const este = voz.atual === id
   const cls = 'esc-btn' + (mini ? ' mini' : '')
   if (!este) return <button className={cls} onClick={(e) => { e.stopPropagation(); falar(id, texto) }}>🔊 Ouvir</button>
   return <>
-    {est.endsWith(':p')
+    <button className={cls} title="Velocidade da leitura" onClick={(e) => { e.stopPropagation(); proximaVel() }}>⏩ {fmtVel(voz.vel)}</button>
+    {voz.pausado
       ? <button className={cls} onClick={(e) => { e.stopPropagation(); retomarVoz() }}>▶ Continuar</button>
       : <button className={cls} onClick={(e) => { e.stopPropagation(); pausarVoz() }}>⏸ Pausar</button>}
     <button className={cls} onClick={(e) => { e.stopPropagation(); pararVoz() }}>⏹ Parar</button>
