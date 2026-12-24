@@ -142,12 +142,70 @@ const voz = {
 }
 const temVoz = typeof window !== 'undefined' && 'speechSynthesis' in window
 
+const MASC = ['Felipe', 'Daniel', 'Ricardo', 'Antonio', 'Antônio', 'Tiago', 'Thiago', 'Fabio', 'Fábio', 'Davi', 'Eduardo', 'Paulo', 'Donato', 'Humberto', 'Julio', 'Nicolau', 'Valerio']
+const FEM = ['Luciana', 'Francisca', 'Thalita', 'Maria', 'Joana', 'Camila', 'Vitória', 'Fernanda', 'Brenda', 'Leila', 'Leticia', 'Letícia', 'Manuela', 'Yara', 'Giovanna', 'Elza']
+function generoVoz(v) {
+  if (MASC.some(n => v.name.includes(n)) || /male(?!.*female)|masculin/i.test(v.name)) return 'masculina'
+  if (FEM.some(n => v.name.includes(n)) || /female|feminin/i.test(v.name)) return 'feminina'
+  return ''
+}
+function vozesPt() {
+  if (!temVoz) return []
+  return window.speechSynthesis.getVoices().filter(v => /^pt(-|_)?BR/i.test(v.lang) || v.lang === 'pt')
+}
+const CHAVE_VOZ = 'escritorio_voz'
 function melhorVoz() {
-  const vs = window.speechSynthesis.getVoices().filter(v => /^pt(-|_)?BR/i.test(v.lang) || v.lang === 'pt')
+  const vs = vozesPt()
+  const salva = localStorage.getItem(CHAVE_VOZ)
+  if (salva) { const v = vs.find(x => x.name === salva); if (v) return v }
   const pref = ['Luciana', 'Francisca', 'Thalita', 'Maria', 'Google português', 'Felipe', 'Daniel']
   for (const n of pref) { const v = vs.find(x => x.name.includes(n)); if (v) return v }
   return vs.find(v => v.localService) || vs[0] || null
 }
+
+function SeletorVoz() {
+  const [vozes, setVozes] = useState(vozesPt)
+  const [escolhida, setEscolhida] = useState(() => melhorVoz()?.name || '')
+  const [aberto, setAberto] = useState(false)
+  useEffect(() => {
+    if (!temVoz) return
+    const att = () => { setVozes(vozesPt()); setEscolhida(e => e || melhorVoz()?.name || '') }
+    window.speechSynthesis.addEventListener?.('voiceschanged', att)
+    const t = setTimeout(att, 500)
+    return () => { window.speechSynthesis.removeEventListener?.('voiceschanged', att); clearTimeout(t) }
+  }, [])
+  if (!temVoz) return null
+  function escolher(nome) {
+    localStorage.setItem(CHAVE_VOZ, nome); setEscolhida(nome)
+    falar('teste-voz', 'Olá, Wilde! É assim que eu vou ler os relatórios do escritório para você.')
+  }
+  const temMasc = vozes.some(v => generoVoz(v) === 'masculina')
+  return (
+    <div style={{ position: 'relative' }}>
+      <button className="esc-btn" onClick={() => setAberto(a => !a)}>🔊 Voz da leitura</button>
+      {aberto && (
+        <div className="esc-voz-menu">
+          <b>Escolha a voz</b>
+          <div className="esc-dica">Toque numa voz para ouvir o teste. Ela fica salva neste aparelho.</div>
+          {vozes.length
+            ? vozes.map(v => {
+                const g = generoVoz(v)
+                return (
+                  <button key={v.name} className={'esc-voz-item' + (v.name === escolhida ? ' on' : '')} onClick={() => escolher(v.name)}>
+                    <span>{g === 'masculina' ? '👨' : g === 'feminina' ? '👩' : '🗣️'}</span>
+                    <span style={{ flex: 1, textAlign: 'left' }}>{v.name.replace(/Microsoft |Google | - Portuguese \(Brazil\)|\(.*?\)/g, '').trim() || v.name}{g ? <small> · {g}</small> : null}</span>
+                    {v.name === escolhida && <span>✓</span>}
+                  </button>
+                )
+              })
+            : <div className="esc-dica">Este aparelho não tem voz em português instalada.</div>}
+          {!temMasc && <div className="esc-dica" style={{ marginTop: 8 }}>Não achei voz masculina aqui. No iPhone dá para baixar de graça em <b>Ajustes → Acessibilidade → Conteúdo Falado → Vozes → Português (Brasil)</b> (ex.: Felipe). Depois feche e abra esta tela.</div>}
+        </div>
+      )}
+    </div>
+  )
+}
+
 if (temVoz) { window.speechSynthesis.getVoices(); window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices() }
 
 function textoFalado(md) {
@@ -513,6 +571,7 @@ export default function SuperAdminEscritorio() {
         </div>
         <div className="esc-acoes">
           <button className="esc-btn primario" onClick={reunirTime}>👩‍💼 Helena, reúne o time agora</button>
+          <SeletorVoz />
           <button className="esc-btn" onClick={() => salvarConfig({ rotina_ativa: !config?.rotina_ativa }, config?.rotina_ativa ? 'Rotina automática desligada: ninguém trabalha sozinho até você ligar de novo.' : 'Rotina automática ligada: todo dia às 7h a Helena organiza o time.')}>
             {config?.rotina_ativa ? '⏸ Pausar rotina automática' : '▶ Ligar rotina automática'}
           </button>

@@ -154,3 +154,8 @@
   .esc-mesa svg { width: 112px; height: 112px; }
   .esc-topo h1 { font-size: 22px; }
 }
+
+.esc-voz-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.15); padding: 12px; width: min(320px, 90vw); max-height: 60vh; overflow-y: auto; }
+.esc-voz-item { display: flex; gap: 8px; align-items: center; width: 100%; border: 1px solid #e5e7eb; background: #fff; border-radius: 10px; padding: 9px 10px; margin-top: 6px; cursor: pointer; font: inherit; font-size: 14px; }
+.esc-voz-item.on { border-color: #7c3aed; background: #f5f3ff; }
+.esc-voz-item small { color: #6b7280; }
