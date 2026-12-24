@@ -9,7 +9,7 @@
 // Regra que a tela inteira respeita: nada vai pro ar sozinho. Toda entrega fica
 // "esperando sua aprovação" até o Wilde aprovar.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { supabase, fetchAll, invocarEdge } from '../lib/supabaseClient'
 import '../components/Page.css'
 import './SuperAdminEscritorio.css'
@@ -130,6 +130,78 @@ function Md({ texto }) {
   )
 }
 
+// ------------------------------------------------------------------ ouvir (voz do próprio aparelho)
+// Usa a leitura em voz alta do navegador/celular: não custa nada e funciona no
+// iPhone e no Android. O texto vai em pedaços curtos porque o Safari corta
+// falas longas no meio.
+const voz = {
+  atual: null, pausado: false, ouvintes: new Set(),
+  avisar() { voz.ouvintes.forEach(f => f()) },
+  assinar(f) { voz.ouvintes.add(f); return () => voz.ouvintes.delete(f) },
+  estado() { return voz.atual ? voz.atual + (voz.pausado ? ':p' : '') : '' },
+}
+const temVoz = typeof window !== 'undefined' && 'speechSynthesis' in window
+
+function melhorVoz() {
+  const vs = window.speechSynthesis.getVoices().filter(v => /^pt(-|_)?BR/i.test(v.lang) || v.lang === 'pt')
+  const pref = ['Luciana', 'Francisca', 'Thalita', 'Maria', 'Google português', 'Felipe', 'Daniel']
+  for (const n of pref) { const v = vs.find(x => x.name.includes(n)); if (v) return v }
+  return vs.find(v => v.localService) || vs[0] || null
+}
+if (temVoz) { window.speechSynthesis.getVoices(); window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices() }
+
+function textoFalado(md) {
+  return String(md || '')
+    .replace(/\*\*/g, '').replace(/^#{1,4}\s+/gm, '').replace(/^[-*•]\s+/gm, '')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+    .replace(/R\$\s?/g, 'R$ ').replace(/\n{2,}/g, '\n')
+}
+function pedacos(texto) {
+  const saida = []
+  for (const linha of texto.split('\n').map(l => l.trim()).filter(Boolean)) {
+    const frases = linha.match(/[^.!?;:]+[.!?;:]*/g) || [linha]
+    let atual = ''
+    for (const f of frases) {
+      if ((atual + f).length > 200 && atual) { saida.push(atual.trim()); atual = '' }
+      atual += f
+    }
+    if (atual.trim()) saida.push(atual.trim())
+  }
+  return saida
+}
+function falar(id, md) {
+  const s = window.speechSynthesis
+  s.cancel()
+  const partes = pedacos(textoFalado(md))
+  if (!partes.length) return
+  const v = melhorVoz()
+  voz.atual = id; voz.pausado = false; voz.avisar()
+  partes.forEach((p, i) => {
+    const u = new SpeechSynthesisUtterance(p)
+    u.lang = 'pt-BR'; if (v) u.voice = v; u.rate = 1.05
+    if (i === partes.length - 1) u.onend = () => { if (voz.atual === id) { voz.atual = null; voz.pausado = false; voz.avisar() } }
+    u.onerror = () => { if (voz.atual === id && i === partes.length - 1) { voz.atual = null; voz.avisar() } }
+    s.speak(u)
+  })
+}
+function pararVoz() { window.speechSynthesis.cancel(); voz.atual = null; voz.pausado = false; voz.avisar() }
+function pausarVoz() { window.speechSynthesis.pause(); voz.pausado = true; voz.avisar() }
+function retomarVoz() { window.speechSynthesis.resume(); voz.pausado = false; voz.avisar() }
+
+function BotaoOuvir({ id, texto, mini = true }) {
+  const est = useSyncExternalStore(voz.assinar, voz.estado)
+  if (!temVoz || !texto) return null
+  const este = est.startsWith(id)
+  const cls = 'esc-btn' + (mini ? ' mini' : '')
+  if (!este) return <button className={cls} onClick={(e) => { e.stopPropagation(); falar(id, texto) }}>🔊 Ouvir</button>
+  return <>
+    {est.endsWith(':p')
+      ? <button className={cls} onClick={(e) => { e.stopPropagation(); retomarVoz() }}>▶ Continuar</button>
+      : <button className={cls} onClick={(e) => { e.stopPropagation(); pausarVoz() }}>⏸ Pausar</button>}
+    <button className={cls} onClick={(e) => { e.stopPropagation(); pararVoz() }}>⏹ Parar</button>
+  </>
+}
+
 // ------------------------------------------------------------------ uma entrega
 function Entrega({ t, nomeAgente, aberta, alternar, onMudou, setErro }) {
   const [refazendo, setRefazendo] = useState(false)
@@ -193,6 +265,7 @@ function Entrega({ t, nomeAgente, aberta, alternar, onMudou, setErro }) {
               setOcupado(false); onMudou()
             }}>▶ Começar agora</button>}
             {t.status === 'erro' && <button className="esc-btn primario mini" disabled={ocupado} onClick={() => atualizar({ status: 'fila', erro: null, tentativas: 0 }, true)}>Tentar de novo</button>}
+            {t.resultado && t.status !== 'trabalhando' && <BotaoOuvir id={'t' + t.id} texto={t.resultado} />}
             {t.resultado && <button className="esc-btn mini" onClick={copiar}>{copiado ? 'Copiado ✓' : 'Copiar texto'}</button>}
             {!['trabalhando', 'arquivado'].includes(t.status) && <button className="esc-btn mini" disabled={ocupado} onClick={() => atualizar({ status: 'arquivado' })}>Arquivar</button>}
           </div>
@@ -215,6 +288,7 @@ function Painel({ a, tarefas, config, onFechar, onMudou, setErro, salvarMeta }) 
   const fimChat = useRef(null)
 
   const minhas = useMemo(() => tarefas.filter(t => t.agente_id === a.id && t.status !== 'arquivado'), [tarefas, a.id])
+  useEffect(() => () => { if (temVoz) pararVoz() }, [])
 
   useEffect(() => {
     if (aba !== 'conversar') return
@@ -295,7 +369,7 @@ function Painel({ a, tarefas, config, onFechar, onMudou, setErro, salvarMeta }) 
             <div className="esc-chat">
               <div className="esc-chat-lista">
                 {!msgs.length && <div className="esc-vazio">Fale com {a.nome} como fala com um funcionário: pergunte, cobre ou peça um trabalho. Se você pedir algo, ele já começa a fazer.</div>}
-                {msgs.map(m => <div key={m.id} className={'esc-msg ' + m.role}>{m.conteudo}</div>)}
+                {msgs.map(m => <div key={m.id} className={'esc-msg ' + m.role}>{m.conteudo}{m.role === 'assistant' && <div className="esc-msg-ouvir"><BotaoOuvir id={'m' + m.id} texto={m.conteudo} /></div>}</div>)}
                 {enviando && <div className="esc-msg assistant">digitando…</div>}
                 <div ref={fimChat} />
               </div>

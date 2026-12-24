@@ -124,6 +124,8 @@
 .esc-chat-lista { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; min-height: 200px; }
 .esc-msg { max-width: 85%; padding: 9px 12px; border-radius: 14px; line-height: 1.45; font-size: 14.5px; white-space: pre-wrap; }
 .esc-msg.user { align-self: flex-end; background: var(--roxo); color: #fff; border-bottom-right-radius: 4px; }
+.esc-msg-ouvir { margin-top: 6px; display: flex; gap: 6px; white-space: normal; }
+.esc-msg-ouvir .esc-btn { background: #fff; }
 .esc-msg.assistant { align-self: flex-start; background: #f3f4f6; border-bottom-left-radius: 4px; }
 .esc-chat-form { display: flex; gap: 8px; padding-top: 8px; border-top: 1px solid #e5e7eb; }
 .esc-chat-form textarea { flex: 1; resize: none; border: 1px solid #d1d5db; border-radius: 12px; padding: 10px; font: inherit; min-height: 46px; max-height: 140px; }
