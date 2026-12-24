@@ -4357,8 +4357,14 @@ function CardPedido({ pedido, onConfirmar, onRecusar, onExpirado, onAvancar, onE
                 {complementos.length > 0 && (
                   <div style={{ paddingLeft: 18, marginTop: 3, marginBottom: 4 }}>
                     {complementos.map((c, j) => (
-                      <div key={j} style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                        {Number(c.qtdTotal ?? 1)} {c.nome ?? c}
+                      <div key={j} style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.5,
+                        display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                        <span>{Number(c.qtdTotal ?? 1)} {c.nome ?? c}</span>
+                        {Number(c.preco) > 0 && (
+                          <span style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>
+                            + {fmt(Number(c.preco) * Number(c.qtdTotal ?? 1))}
+                          </span>
+                        )}
                       </div>
                     ))}
                   </div>
