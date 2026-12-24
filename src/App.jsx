@@ -194,6 +194,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Upgrade = lazy(() => import('./pages/Upgrade'))
 const SuperAdminVideos = lazy(() => import('./pages/SuperAdminVideos'))
 const SuperAdminAssistente = lazy(() => import('./pages/SuperAdminAssistente'))
+const SuperAdminEscritorio = lazy(() => import('./pages/SuperAdminEscritorio'))
 const Clientes = lazy(() => import('./pages/Clientes'))
 const Produtos = lazy(() => import('./pages/Produtos'))
 const BannersIA = lazy(() => import('./pages/BannersIA'))
@@ -404,6 +405,7 @@ export default function App() {
             <Route path="/super-admin/mensalidades" element={<SuperAdminMensalidades />} />
             <Route path="/super-admin/videos" element={<SuperAdminVideos />} />
             <Route path="/super-admin/assistente" element={<SuperAdminAssistente />} />
+            <Route path="/super-admin/escritorio" element={<SuperAdminEscritorio />} />
             <Route path="/super-admin/ligacoes" element={<AdminLigacoes embutido />} />
           </Route>
 

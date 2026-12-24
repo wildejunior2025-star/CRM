@@ -66,6 +66,13 @@ export default function SuperAdminLayout() {
             Dashboard
           </NavLink>
           <NavLink
+            to="/super-admin/escritorio"
+            className={({ isActive }) => isActive ? 'sidebar-link active' : 'sidebar-link'}
+            onClick={closeMenu}
+          >
+            🏢 Escritório IA
+          </NavLink>
+          <NavLink
             to="/super-admin/empresas"
             className={({ isActive }) => isActive ? 'sidebar-link active' : 'sidebar-link'}
             onClick={closeMenu}
