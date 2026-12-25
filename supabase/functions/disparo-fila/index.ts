@@ -183,13 +183,21 @@ serve(async (req) => {
 
         // Com midia_url vai como imagem, com a mensagem de legenda (arte de data
         // comemorativa). Sem ela, texto puro como sempre.
+        let midiaB64 = ""
+        if (alvo.midia_url) {
+          // Baixa a arte aqui e manda embutida (base64): a Evolution deu 502 ao buscar o link sozinha.
+          const buf = new Uint8Array(await (await fetch(alvo.midia_url)).arrayBuffer())
+          let bin = ""
+          for (let k = 0; k < buf.length; k += 0x8000) bin += String.fromCharCode(...buf.subarray(k, k + 0x8000))
+          midiaB64 = btoa(bin)
+        }
         res = alvo.midia_url
           ? await fetch(`${EVOLUTION_API_URL}/message/sendMedia/${alvo.instancia}`, {
               method: "POST",
               headers: { "Content-Type": "application/json", apikey: EVOLUTION_API_KEY },
               body: JSON.stringify({
                 number: alvo.telefone, mediatype: "image", mimetype: "image/png",
-                caption: alvo.mensagem, media: alvo.midia_url, fileName: "feliz-natal-fwc.png",
+                caption: alvo.mensagem, media: midiaB64, fileName: "feliz-natal-fwc.png",
               }),
             })
           : await fetch(`${EVOLUTION_API_URL}/message/sendText/${alvo.instancia}`, {
