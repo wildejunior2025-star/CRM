@@ -45,10 +45,44 @@ function olhoNoCorte(url, opcoes, resposta) {
   } catch { /* sem Content-Range: nada a conferir */ }
 }
 
+// LOGIN VENCIDO NO MEIO DO DIA.
+//
+// O gestor fica aberto o dia inteiro no balcao. Quando o token vence e a renovacao
+// automatica nao rodou (PC suspenso, aba em segundo plano, rede que caiu), o
+// PostgREST responde 401 "JWT expired" — e as telas leem `data ?? []`, entao a
+// loja via o Salao VAZIO, sem mesa nenhuma, com a conta aberta la no banco
+// (DoChef, 24/12/2026). Aqui o 401 de login vencido vira: renova e repete o
+// pedido (a pessoa nem percebe); se nao der pra renovar de jeito nenhum, sai da
+// conta e cai na tela de login — nunca fica dentro do gestor "de mentira".
+let renovando = null
+function renovarSessaoUmaVez() {
+  if (!renovando) {
+    renovando = supabase.auth.refreshSession().finally(() => { setTimeout(() => { renovando = null }, 0) })
+  }
+  return renovando
+}
+
 async function fetchDeOlho(entrada, opcoes) {
-  const r = await fetch(entrada, opcoes)
+  const url = typeof entrada === 'string' ? entrada : entrada?.url
+  let r = await fetch(entrada, opcoes)
+  if (r.status === 401 && String(url).startsWith(supabaseUrl) && /\/(rest|storage)\/v1\//.test(String(url))) {
+    const corpo = await r.clone().text().catch(() => '')
+    if (/JWT expired|PGRST30[13]/.test(corpo)) {
+      const { data, error } = await renovarSessaoUmaVez().catch(e => ({ data: null, error: e }))
+      const token = data?.session?.access_token
+      if (token) {
+        const h = new Headers(opcoes?.headers)
+        h.set('Authorization', `Bearer ${token}`)
+        r = await fetch(entrada, { ...opcoes, headers: h })
+      } else if (error && (error.name === 'AuthSessionMissingError' || error.name === 'AuthApiError' || [400, 401, 403].includes(error.status))) {
+        // Sem rede NAO derruba (isso e erro de fetch, nao de login); so quando o
+        // servidor diz que a sessao morreu de vez.
+        supabase.auth.signOut().catch(() => {})
+      }
+    }
+  }
   if ((opcoes?.method || 'GET') === 'GET' && r.ok) {
-    olhoNoCorte(typeof entrada === 'string' ? entrada : entrada?.url, opcoes, r)
+    olhoNoCorte(url, opcoes, r)
   }
   return r
 }
