@@ -35,7 +35,7 @@
   .ticket-head{display:flex;justify-content:space-between;align-items:baseline;padding:2px 6px 8px;gap:8px}
   .ticket-head .num{font-size:22px;font-weight:800}
   .ticket-head .tag{color:var(--muted);font-size:13px;text-align:right}
-  .grid{display:grid;grid-template-columns:repeat(9,1fr);border-top:1px solid #999;border-left:1px solid #999}
+  .grid{display:grid;grid-template-columns:repeat(6,1fr);border-top:1px solid #999;border-left:1px solid #999}
   .cell{aspect-ratio:1/1.15;border-right:1px solid #999;border-bottom:1px solid #999;display:flex;align-items:center;justify-content:center;
         font-weight:800;font-size:clamp(16px,5.2vw,34px);user-select:none;-webkit-tap-highlight-color:transparent;position:relative}
   .grid.compacta .cell{aspect-ratio:1/0.9;font-size:clamp(14px,4.6vw,30px)}
@@ -95,7 +95,7 @@
   <!-- INÍCIO -->
   <section id="v-inicio">
     <h1>🎱 BINGO</h1>
-    <p class="sub">Cartelas de 1 a 90 · as bolas saem de verdade</p>
+    <p class="sub">Cartelas de 1 a 60 · as bolas saem de verdade</p>
     <div class="panel">
       <label for="i-abrir">Abrir minha cartela</label>
       <div class="row">
@@ -244,7 +244,8 @@
   }
   function hashStr(s){ let h = 2166136261; for(let i=0;i<s.length;i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
   function shuffle(arr, r){ for(let i=arr.length-1;i>0;i--){ const j=Math.floor(r()*(i+1)); [arr[i],arr[j]]=[arr[j],arr[i]]; } return arr; }
-  const COLS = [[1,9],[10,19],[20,29],[30,39],[40,49],[50,59],[60,69],[70,79],[80,90]];
+  const NC = 6;
+  const COLS = [[1,10],[11,20],[21,30],[31,40],[41,50],[51,60]];
   function numsDaColuna(c, q, r){
     const [ini,fim] = COLS[c]; const pool=[]; for(let n=ini;n<=fim;n++) pool.push(n);
     return shuffle(pool, r).slice(0, q).sort((a,b)=>a-b);
@@ -254,16 +255,16 @@
   function gerarClassica(seed){
     const r = rng(seed);
     for(let tent=0; tent<5000; tent++){
-      const qtd = Array(9).fill(1);
-      let extra = 6;
-      while(extra>0){ const c=Math.floor(r()*9); if(qtd[c]<3){ qtd[c]++; extra--; } }
-      const grade = [Array(9).fill(0),Array(9).fill(0),Array(9).fill(0)];
+      const qtd = Array(NC).fill(1);
+      let extra = 15-NC;
+      while(extra>0){ const c=Math.floor(r()*NC); if(qtd[c]<3){ qtd[c]++; extra--; } }
+      const grade = [Array(NC).fill(0),Array(NC).fill(0),Array(NC).fill(0)];
       const somaLinha = [0,0,0];
-      for(let c=0;c<9;c++){
+      for(let c=0;c<NC;c++){
         shuffle([0,1,2], r).slice(0, qtd[c]).forEach(l => { grade[l][c]=1; somaLinha[l]++; });
       }
       if(somaLinha.some(s => s!==5)) continue;
-      for(let c=0;c<9;c++){
+      for(let c=0;c<NC;c++){
         const nums = numsDaColuna(c, qtd[c], r); let k=0;
         for(let l=0;l<3;l++) if(grade[l][c]) grade[l][c] = nums[k++];
       }
@@ -275,15 +276,15 @@
   // Qualquer tamanho: 9 colunas (dezenas), linhas suficientes, números em ordem dentro da coluna
   function gerarLivre(seed, N){
     const r = rng(seed);
-    const R = Math.max(3, Math.ceil(N/9) + 1);
+    const R = Math.max(3, Math.ceil(N/NC) + 1);
     const cap = COLS.map(([a,b]) => Math.min(R, b-a+1));
-    const qtd = Array(9).fill(0);
+    const qtd = Array(NC).fill(0);
     let resto = N;
-    if(N >= 9){ qtd.fill(1); resto = N-9; }
-    else { while(resto>0){ const c=Math.floor(r()*9); if(!qtd[c]){ qtd[c]=1; resto--; } } }
-    while(resto>0){ const c=Math.floor(r()*9); if(qtd[c]<cap[c]){ qtd[c]++; resto--; } }
-    const grade = Array.from({length:R}, () => Array(9).fill(0));
-    for(let c=0;c<9;c++){
+    if(N >= NC){ qtd.fill(1); resto = N-NC; }
+    else { while(resto>0){ const c=Math.floor(r()*NC); if(!qtd[c]){ qtd[c]=1; resto--; } } }
+    while(resto>0){ const c=Math.floor(r()*NC); if(qtd[c]<cap[c]){ qtd[c]++; resto--; } }
+    const grade = Array.from({length:R}, () => Array(NC).fill(0));
+    for(let c=0;c<NC;c++){
       if(!qtd[c]) continue;
       const linhas = shuffle([...Array(R).keys()], r).slice(0, qtd[c]).sort((a,b)=>a-b);
       const nums = numsDaColuna(c, qtd[c], r);
@@ -304,7 +305,7 @@
     };
   }
   function cartelaAvulsa(num){
-    return { id: 'cartela-'+num, N: 15, classica: true, grade: gerarClassica(num), titulo: 'Cartela nº '+num, tag: '1 a 90' };
+    return { id: 'cartela-'+num, N: 15, classica: true, grade: gerarClassica(num), titulo: 'Cartela nº '+num, tag: '1 a 60' };
   }
   function lerId(txt){
     txt = (txt||'').trim().toUpperCase().replace(/^#/,'');
@@ -441,7 +442,7 @@
 
   function abrirOrg(){
     const b = $('board'); b.innerHTML='';
-    for(let n=1;n<=90;n++){
+    for(let n=1;n<=60;n++){
       const d=document.createElement('div'); d.className='ball'; d.textContent=n; d.dataset.n=n;
       d.onclick = () => {
         if(sorteadas.includes(n)) sorteadas = sorteadas.filter(x=>x!==n); else sorteadas.push(n);
@@ -470,7 +471,7 @@
   function pintarOrg(){
     document.querySelectorAll('.ball').forEach(d => d.classList.toggle('on', sorteadas.includes(+d.dataset.n)));
     $('ultimas').innerHTML = sorteadas.slice(-6).reverse().map(n=>'<div class="b">'+n+'</div>').join('') || '<span class="help">Nenhuma bola ainda</span>';
-    $('contagem').textContent = sorteadas.length+' de 90 bolas sorteadas';
+    $('contagem').textContent = sorteadas.length+' de 60 bolas sorteadas';
     if(!jogo) return;
     const res = cartelas.map(c => ({c, r: resultado(c, sorteadas)}));
     res.sort((a,b) => a.r.falta - b.r.falta || (b.r.linhas - a.r.linhas) || a.c.titulo.localeCompare(b.c.titulo, 'pt', {numeric:true}));
@@ -521,7 +522,7 @@
     e.preventDefault();
     const i = $('i-bola'), txt = i.value.trim(), n = /^\d{1,2}$/.test(txt) ? +txt : 0;
     i.value = ''; i.focus();
-    if(n<1 || n>90){ toast('Digite um número de 1 a 90'); return; }
+    if(n<1 || n>60){ toast('Digite um número de 1 a 60'); return; }
     if(sorteadas.includes(n)){ toast('A bola '+n+' já foi marcada'); return; }
     sorteadas.push(n); setS('bingo_sorteadas', sorteadas); pintarOrg(); toast('Bola '+n+' marcada');
   };
