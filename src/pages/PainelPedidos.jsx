@@ -8879,17 +8879,21 @@ export default function PainelPedidos() {
     setConcluidosHoje(todos.filter(p => p.status === 'entregue'))
     // Cancelado hoje = cancelado HOJE, mesmo que o pedido seja de ontem/agendado
     // (antes só entrava quem foi CRIADO hoje e o resto sumia).
+    // O "dia" dos cancelados vira às 6h, não à meia-noite (Wilde, 25/12/2026): loja
+    // que fecha de madrugada via os cancelados da noite sumirem às 00h, e os de
+    // ontem que o iFood atualizou depois da meia-noite grudavam na coluna o dia todo.
+    // Antes das 6h ainda vale o dia que começou às 6h de ontem.
+    const inicioCanc = new Date()
+    inicioCanc.setHours(6, 0, 0, 0)
+    if (inicioCanc > new Date()) inicioCanc.setDate(inicioCanc.getDate() - 1)
     const { data: canc } = await supabase
       .from('pedidos_delivery')
       .select('*')
       .eq('empresa_id', empresa.id)
       .eq('status', 'cancelado')
-      .gte('updated_at', inicio.toISOString())
+      .gte('updated_at', inicioCanc.toISOString())
       .order('updated_at', { ascending: false })
-    const vistos = new Set()
-    const cancelados = [...todos.filter(p => p.status === 'cancelado'), ...(canc || [])]
-      .filter(p => !vistos.has(p.id) && vistos.add(p.id))
-    setCanceladosHoje(cancelados)
+    setCanceladosHoje(canc || [])
 
     // G3 — mesas (comandas) com conta fechada hoje também entram nos concluídos
     const { data: mesas } = await supabase
