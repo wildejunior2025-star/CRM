@@ -48,20 +48,20 @@
     </div>
   </div>
   <div class="painel">
-    <div class="info"><span>Bolas sorteadas: <b id="qtd">0</b> de 90</span><span>Restam: <b id="rest">90</b></span></div>
+    <div class="info"><span>Bolas sorteadas: <b id="qtd">0</b> de 60</span><span>Restam: <b id="rest">60</b></span></div>
     <div class="placar" id="placar"></div>
     <div class="hist" id="hist"></div>
   </div>
 </div>
 <script>
 (function(){
-  var N=90, KEY='fwc_globo_bingo_v1';
+  var N=60, KEY='fwc_globo_bingo_v1';
   var cores=['#ef4444','#f97316','#eab308','#22c55e','#06b6d4','#3b82f6','#8b5cf6','#ec4899','#14b8a6','#a3a3a3'];
   function cor(n){return cores[Math.min(9,Math.floor((n-1)/10))];}
   var cv=document.getElementById('cv'), ctx=cv.getContext('2d');
   var W=cv.width, CX=W/2, CY=W/2, R=W/2-26, BR=24;
   var saiu=[], voz=true, estado='parado', ang=0, tGiro=0, bolaSaindo=null;
-  try{var s=JSON.parse(localStorage.getItem(KEY)||'{}'); saiu=s.saiu||[]; voz=s.voz!==false;}catch(e){}
+  try{var s=JSON.parse(localStorage.getItem(KEY)||'{}'); saiu=(s.saiu||[]).filter(function(n){return n<=60;}); voz=s.voz!==false;}catch(e){}
   function salvar(){try{localStorage.setItem(KEY,JSON.stringify({saiu:saiu,voz:voz}));}catch(e){}}
 
   var bolas=[];
