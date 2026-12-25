@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Globo de Bingo</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% 0,#4c1d95,#1e0a3c 70%);color:#fff;font-family:system-ui,Segoe UI,Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;padding:12px 12px 28px}
+  h1{margin:4px 0 8px;font-size:20px;letter-spacing:.5px}
+  .topo{width:100%;max-width:980px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .topo small{opacity:.8}
+  .palco{width:100%;max-width:980px;display:grid;grid-template-columns:minmax(280px,380px) 1fr;gap:16px;align-items:start}
+  @media(max-width:760px){.palco{grid-template-columns:1fr}}
+  .globo{display:flex;flex-direction:column;align-items:center;gap:10px}
+  canvas{width:100%;max-width:360px;aspect-ratio:1;touch-action:manipulation}
+  .atual{width:150px;height:150px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:76px;font-weight:800;color:#222;background:#fff;box-shadow:inset 0 -10px 20px rgba(0,0,0,.18),0 8px 24px rgba(0,0,0,.5);border:10px solid var(--c,#999);transition:transform .3s}
+  .atual.pop{animation:pop .6s cubic-bezier(.2,1.6,.4,1)}
+  @keyframes pop{from{transform:scale(.2) translateY(-60px);opacity:0}to{transform:none;opacity:1}}
+  .botoes{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+  button{font:inherit;border:0;border-radius:12px;padding:12px 18px;font-weight:700;cursor:pointer;color:#fff;background:#6d28d9}
+  button.grande{font-size:20px;padding:16px 34px;background:linear-gradient(#f59e0b,#d97706);color:#2a1500;box-shadow:0 4px 0 #92400e}
+  button.grande:active{transform:translateY(3px);box-shadow:0 1px 0 #92400e}
+  button.sec{background:rgba(255,255,255,.15);font-weight:600;padding:10px 14px}
+  button:disabled{opacity:.5;cursor:default}
+  .painel{background:rgba(255,255,255,.07);border-radius:14px;padding:12px}
+  .placar{display:grid;grid-template-columns:repeat(10,1fr);gap:4px}
+  .placar div{aspect-ratio:1;display:flex;align-items:center;justify-content:center;border-radius:50%;font-size:clamp(11px,2.4vw,17px);font-weight:700;background:rgba(255,255,255,.08);color:rgba(255,255,255,.35)}
+  .placar div.saiu{background:var(--c);color:#222;box-shadow:0 0 8px var(--c)}
+  .placar div.ultima{outline:3px solid #fff;transform:scale(1.15)}
+  .info{display:flex;justify-content:space-between;margin:0 0 8px;font-size:14px}
+  .hist{margin-top:10px;font-size:14px;opacity:.9;min-height:20px}
+</style>
+</head>
+<body>
+<div class="topo"><h1>🎱 Globo de Bingo</h1><small id="cont"></small></div>
+<div class="palco">
+  <div class="globo">
+    <canvas id="cv" width="720" height="720"></canvas>
+    <div class="atual" id="atual">?</div>
+    <div class="botoes">
+      <button class="grande" id="btnGirar">GIRAR E SORTEAR</button>
+    </div>
+    <div class="botoes">
+      <button class="sec" id="btnVoz">🔊 Voz: ligada</button>
+      <button class="sec" id="btnDesfazer">↩ Desfazer</button>
+      <button class="sec" id="btnZerar">🔄 Novo jogo</button>
+    </div>
+  </div>
+  <div class="painel">
+    <div class="info"><span>Bolas sorteadas: <b id="qtd">0</b> de 90</span><span>Restam: <b id="rest">90</b></span></div>
+    <div class="placar" id="placar"></div>
+    <div class="hist" id="hist"></div>
+  </div>
+</div>
+<script>
+(function(){
+  var N=90, KEY='fwc_globo_bingo_v1';
+  var cores=['#ef4444','#f97316','#eab308','#22c55e','#06b6d4','#3b82f6','#8b5cf6','#ec4899','#14b8a6','#a3a3a3'];
+  function cor(n){return cores[Math.min(9,Math.floor((n-1)/10))];}
+  var cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+  var W=cv.width, CX=W/2, CY=W/2, R=W/2-26, BR=24;
+  var saiu=[], voz=true, estado='parado', ang=0, tGiro=0, bolaSaindo=null;
+  try{var s=JSON.parse(localStorage.getItem(KEY)||'{}'); saiu=s.saiu||[]; voz=s.voz!==false;}catch(e){}
+  function salvar(){try{localStorage.setItem(KEY,JSON.stringify({saiu:saiu,voz:voz}));}catch(e){}}
+
+  var bolas=[];
+  function montar(){
+    bolas=[];
+    for(var n=1;n<=N;n++){
+      if(saiu.indexOf(n)>=0) continue;
+      var a=Math.random()*6.283, r=Math.sqrt(Math.random())*(R-BR-4);
+      bolas.push({n:n,x:CX+Math.cos(a)*r,y:CY+Math.sin(a)*r,vx:0,vy:0});
+    }
+  }
+
+  function passo(dt){
+    var giro=estado==='girando';
+    var g=giro?500:1100;
+    ang+=(giro?5.5:0.25)*dt;
+    var i,j,b,c,dx,dy,d,m,nx,ny,vn;
+    for(i=0;i<bolas.length;i++){
+      b=bolas[i];
+      if(b.saindo) continue;
+      b.vy+=g*dt;
+      if(giro){ // paredes giratorias empurram as bolas
+        dx=b.x-CX; dy=b.y-CY; d=Math.hypot(dx,dy)||1;
+        var f=(d/R)*1400*dt;
+        b.vx+=(-dy/d)*f; b.vy+=(dx/d)*f;
+        if(Math.random()<.04){b.vx+=(Math.random()-.5)*900; b.vy-=Math.random()*900;}
+      }
+      b.x+=b.vx*dt; b.y+=b.vy*dt;
+      b.vx*=giro?0.995:0.985; b.vy*=giro?0.995:0.985;
+    }
+    for(i=0;i<bolas.length;i++){
+      b=bolas[i]; if(b.saindo) continue;
+      for(j=i+1;j<bolas.length;j++){
+        c=bolas[j]; if(c.saindo) continue;
+        dx=c.x-b.x; dy=c.y-b.y; d=Math.hypot(dx,dy);
+        if(d>0 && d<BR*2){
+          nx=dx/d; ny=dy/d; m=(BR*2-d)/2;
+          b.x-=nx*m; b.y-=ny*m; c.x+=nx*m; c.y+=ny*m;
+          vn=(c.vx-b.vx)*nx+(c.vy-b.vy)*ny;
+          if(vn<0){b.vx+=nx*vn*.9; b.vy+=ny*vn*.9; c.vx-=nx*vn*.9; c.vy-=ny*vn*.9;}
+        }
+      }
+      dx=b.x-CX; dy=b.y-CY; d=Math.hypot(dx,dy);
+      if(d>R-BR){
+        nx=dx/d; ny=dy/d;
+        b.x=CX+nx*(R-BR); b.y=CY+ny*(R-BR);
+        vn=b.vx*nx+b.vy*ny;
+        if(vn>0){b.vx-=1.6*vn*nx; b.vy-=1.6*vn*ny;}
+      }
+    }
+    if(bolaSaindo){ // anima a bola subindo ate a boca do globo
+      b=bolaSaindo;
+      var tx=CX, ty=CY-R+BR;
+      b.x+=(tx-b.x)*Math.min(1,dt*5); b.y+=(ty-b.y)*Math.min(1,dt*5);
+      b.esc=(b.esc||1)+dt*1.5;
+    }
+  }
+
+  function bola(b,esc){
+    var r=BR*(esc||1);
+    var gr=ctx.createRadialGradient(b.x-r*.3,b.y-r*.35,r*.1,b.x,b.y,r);
+    gr.addColorStop(0,'#fff'); gr.addColorStop(.18,cor(b.n)); gr.addColorStop(1,'#000a');
+    ctx.fillStyle=gr; ctx.beginPath(); ctx.arc(b.x,b.y,r,0,6.283); ctx.fill();
+    ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(b.x,b.y,r*.52,0,6.283); ctx.fill();
+    ctx.fillStyle='#111'; ctx.font='bold '+Math.round(r*.7)+'px system-ui'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(b.n,b.x,b.y+1);
+  }
+
+  function desenhar(){
+    ctx.clearRect(0,0,W,W);
+    // base
+    ctx.fillStyle='#3b1670'; ctx.beginPath(); ctx.moveTo(CX-90,W-6); ctx.lineTo(CX+90,W-6); ctx.lineTo(CX+50,CY+R-4); ctx.lineTo(CX-50,CY+R-4); ctx.fill();
+    // vidro
+    var gv=ctx.createRadialGradient(CX-R*.3,CY-R*.35,R*.1,CX,CY,R);
+    gv.addColorStop(0,'rgba(255,255,255,.18)'); gv.addColorStop(1,'rgba(255,255,255,.04)');
+    ctx.fillStyle=gv; ctx.beginPath(); ctx.arc(CX,CY,R,0,6.283); ctx.fill();
+    ctx.lineWidth=8; ctx.strokeStyle='rgba(255,255,255,.55)'; ctx.stroke();
+    // raios da gaiola
+    ctx.save(); ctx.translate(CX,CY); ctx.rotate(ang);
+    ctx.strokeStyle='rgba(255,215,0,.45)'; ctx.lineWidth=4;
+    for(var k=0;k<6;k++){ctx.rotate(Math.PI/3); ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(R-4,0); ctx.stroke();}
+    ctx.beginPath(); ctx.arc(0,0,R*.5,0,6.283); ctx.stroke();
+    ctx.fillStyle='#fbbf24'; ctx.beginPath(); ctx.arc(0,0,12,0,6.283); ctx.fill();
+    ctx.restore();
+    for(var i=0;i<bolas.length;i++) if(bolas[i]!==bolaSaindo) bola(bolas[i]);
+    if(bolaSaindo) bola(bolaSaindo,Math.min(1.8,bolaSaindo.esc||1));
+    // boca
+    ctx.fillStyle='#fbbf24'; ctx.fillRect(CX-34,CY-R-8,68,12);
+  }
+
+  var ult=0;
+  function loop(t){
+    var dt=Math.min(.033,(t-ult)/1000||.016); ult=t;
+    if(estado==='girando'){
+      tGiro-=dt;
+      if(tGiro<=0) sortear();
+    }
+    passo(dt); desenhar();
+    requestAnimationFrame(loop);
+  }
+
+  function falar(n){
+    if(!voz||!window.speechSynthesis) return;
+    try{
+      var txt=n<10?String(n):String(n).split('').join(' ... ');
+      var u=new SpeechSynthesisUtterance(n+(n>=10?'. '+txt:''));
+      u.lang='pt-BR'; u.rate=.9; speechSynthesis.cancel(); speechSynthesis.speak(u);
+    }catch(e){}
+  }
+  var ac;
+  function bipe(f,d){
+    try{
+      ac=ac||new (window.AudioContext||window.webkitAudioContext)();
+      var o=ac.createOscillator(), g=ac.createGain();
+      o.frequency.value=f; o.connect(g); g.connect(ac.destination);
+      g.gain.setValueAtTime(.12,ac.currentTime); g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);
+      o.start(); o.stop(ac.currentTime+d);
+    }catch(e){}
+  }
+
+  function sortear(){
+    if(!bolas.length){estado='parado';return;}
+    var b=bolas[Math.floor(Math.random()*bolas.length)];
+    b.saindo=true; b.esc=1; bolaSaindo=b; estado='saindo';
+    bipe(660,.25);
+    setTimeout(function(){
+      saiu.push(b.n); salvar();
+      bolas=bolas.filter(function(x){return x!==b;});
+      bolaSaindo=null; estado='parado';
+      mostrar(true); falar(b.n);
+      document.getElementById('btnGirar').disabled=!bolas.length;
+    },1100);
+  }
+
+  function girar(){
+    if(estado!=='parado'||!bolas.length) return;
+    estado='girando'; tGiro=2.6; document.getElementById('btnGirar').disabled=true;
+    bipe(220,.4);
+    try{ac=ac||new (window.AudioContext||window.webkitAudioContext)(); ac.resume&&ac.resume();}catch(e){}
+  }
+
+  var placar=document.getElementById('placar');
+  for(var n=1;n<=N;n++){var d=document.createElement('div'); d.textContent=n; d.id='p'+n; d.style.setProperty('--c',cor(n)); placar.appendChild(d);}
+
+  function mostrar(anim){
+    for(var n=1;n<=N;n++){var e=document.getElementById('p'+n); e.className=''; }
+    saiu.forEach(function(n,i){var e=document.getElementById('p'+n); e.className='saiu'+(i===saiu.length-1?' ultima':'');});
+    var a=document.getElementById('atual'), u=saiu[saiu.length-1];
+    a.textContent=u||'?'; a.style.setProperty('--c',u?cor(u):'#999');
+    a.classList.remove('pop'); if(anim&&u){void a.offsetWidth; a.classList.add('pop');}
+    document.getElementById('qtd').textContent=saiu.length;
+    document.getElementById('rest').textContent=N-saiu.length;
+    document.getElementById('cont').textContent=saiu.length+' / '+N;
+    document.getElementById('hist').textContent=saiu.length?'Últimas: '+saiu.slice(-8).reverse().join(' · '):'Toque em "Girar e sortear" para começar.';
+    document.getElementById('btnVoz').textContent='🔊 Voz: '+(voz?'ligada':'desligada');
+    document.getElementById('btnGirar').disabled=!(N-saiu.length)||estado!=='parado';
+    document.getElementById('btnGirar').textContent=(N-saiu.length)?'GIRAR E SORTEAR':'FIM DE JOGO';
+  }
+
+  document.getElementById('btnGirar').onclick=girar;
+  document.getElementById('btnVoz').onclick=function(){voz=!voz;salvar();mostrar();};
+  document.getElementById('btnDesfazer').onclick=function(){
+    if(estado!=='parado'||!saiu.length) return;
+    var n=saiu.pop(); salvar();
+    bolas.push({n:n,x:CX,y:CY-R+BR+30,vx:0,vy:0}); mostrar();
+  };
+  document.getElementById('btnZerar').onclick=function(){
+    if(estado!=='parado') return;
+    if(saiu.length&&!confirm('Começar um novo jogo? As bolas sorteadas serão apagadas.')) return;
+    saiu=[]; salvar(); montar(); mostrar();
+  };
+  document.addEventListener('keydown',function(e){if(e.code==='Space'){e.preventDefault();girar();}});
+
+  montar(); mostrar(); requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
