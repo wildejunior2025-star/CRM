@@ -65,6 +65,12 @@
   .item.ganhou{border:2px solid var(--ok);background:#ebfbee}
   .item .nome{font-weight:800;min-width:92px}
   .item .prog{flex:1;min-width:110px;color:var(--muted);font-size:14px}
+  .item .mini{flex-basis:100%;max-width:460px;margin:4px auto 0}
+  .item .mini .cell.hit{background:var(--ok);color:#fff}
+  .item .mini .cell.hit::after{display:none}
+  .digitar{display:flex;gap:8px;position:sticky;top:0;z-index:5;background:var(--card);padding:8px 0}
+  .digitar input{flex:1;min-width:0;font-size:28px;font-weight:800;text-align:center}
+  .digitar .btn{flex:0 0 auto}
   .bar{height:6px;background:#eee;border-radius:4px;margin-top:4px;overflow:hidden}
   .bar i{display:block;height:100%;background:var(--accent2)}
   .item.ganhou .bar i{background:var(--ok)}
@@ -162,7 +168,11 @@
 
       <div class="panel">
         <h2>Bolas sorteadas</h2>
-        <p class="help" style="margin-top:-4px">Toque na bola que saiu do globo. As cartelas abaixo atualizam sozinhas.</p>
+        <p class="help" style="margin-top:-4px">Digite o número que saiu e aperte Enter, ou toque na bola. As cartelas abaixo atualizam sozinhas.</p>
+        <form class="digitar" id="f-bola" autocomplete="off">
+          <input id="i-bola" type="text" inputmode="numeric" maxlength="2" placeholder="Nº da bola" aria-label="Número da bola que saiu">
+          <button class="btn" type="submit">Marcar</button>
+        </form>
         <div class="last" id="ultimas"></div>
         <div class="count" id="contagem"></div>
         <div class="board" id="board"></div>
@@ -341,6 +351,18 @@
   function rota(){
     const h = decodeURIComponent((location.hash||'').replace('#',''));
     if(h==='organizador'){ abrirOrg(); return; }
+    // Abre no organizador um jogo já criado: #organizador/CODIGO-N-qtd/Nome1,Nome2,...
+    const mo = h.match(/^organizador\/([A-Z0-9]{4})-(\d{1,2})-(\d{1,3})(?:\/(.*))?$/i);
+    if(mo && +mo[2]>=5 && +mo[2]<=60 && +mo[3]>=1 && +mo[3]<=500){
+      const outro = !jogo || jogo.code !== mo[1].toUpperCase() || jogo.N !== +mo[2];
+      const nomes = (mo[4]||'').split(',').map(s => s.replace(/[<>&"']/g,'').replace(/_/g,' ').trim().slice(0,30));
+      jogo = {code: mo[1].toUpperCase(), N: +mo[2], qtd: +mo[3], nomes};
+      setS('bingo_jogo', jogo); abrirOrg();
+      if(outro && sorteadas.length) confirmar('Já tem '+sorteadas.length+' bolas marcadas neste aparelho. Zerar para começar este jogo? (Cancelar mantém as bolas)', () => {
+        sorteadas=[]; setS('bingo_sorteadas', sorteadas); pintarOrg();
+      });
+      return;
+    }
     const c = h ? lerId(h) : null;
     if(c){ abrirCartela(c); return; }
     mostrar('v-inicio');
@@ -431,7 +453,12 @@
     $('p-gerar').classList.toggle('hidden', tem);
     if(!tem) return;
     cartelas = [];
-    for(let i=1;i<=jogo.qtd;i++) cartelas.push(cartelaDoJogo(jogo.code, jogo.N, i));
+    for(let i=1;i<=jogo.qtd;i++){
+      const c = cartelaDoJogo(jogo.code, jogo.N, i);
+      const nome = (jogo.nomes||[])[i-1];
+      if(nome) c.titulo = i+'. '+nome;
+      cartelas.push(c);
+    }
     $('j-code').textContent = jogo.code;
     $('j-info').textContent = jogo.qtd+' cartelas de '+jogo.N+' números';
     pintarOrg();
@@ -456,7 +483,12 @@
       const bc = document.createElement('button'); bc.className='btn ghost sm'; bc.textContent='Link'; bc.onclick = () => copiar(linkDe(c), 'Link da '+c.titulo+' copiado');
       const bz = document.createElement('a'); bz.className='btnlink btn green sm'; bz.textContent='WhatsApp';
       bz.href = 'https://wa.me/?text='+encodeURIComponent('🎱 Sua cartela do bingo ('+c.titulo+'):\n'+linkDe(c)); bz.target='_blank'; bz.rel='noopener';
-      it.append(bv, bc, bz); L.appendChild(it);
+      it.append(bv, bc, bz);
+      if(cartelas.length<=60){
+        const mini = document.createElement('div'); mini.className='mini';
+        desenhar(mini, c, {sorteados: sorteadas}); it.appendChild(mini);
+      }
+      L.appendChild(it);
     });
   }
   function verCartela(c){
@@ -473,6 +505,14 @@
   $('b-copiar-todos').onclick = () => {
     const txt = '🎱 Bingo – jogo '+jogo.code+'\n\n' + cartelas.map(c => c.titulo+': '+linkDe(c)).join('\n');
     copiar(txt, cartelas.length+' links copiados');
+  };
+  $('f-bola').onsubmit = e => {
+    e.preventDefault();
+    const i = $('i-bola'), txt = i.value.trim(), n = /^\d{1,2}$/.test(txt) ? +txt : 0;
+    i.value = ''; i.focus();
+    if(n<1 || n>90){ toast('Digite um número de 1 a 90'); return; }
+    if(sorteadas.includes(n)){ toast('A bola '+n+' já foi marcada'); return; }
+    sorteadas.push(n); setS('bingo_sorteadas', sorteadas); pintarOrg(); toast('Bola '+n+' marcada');
   };
   $('b-desfazer').onclick = () => { sorteadas.pop(); setS('bingo_sorteadas', sorteadas); pintarOrg(); };
   $('b-zerar').onclick = () => confirmar('Zerar as bolas? As cartelas continuam as mesmas.', () => {
