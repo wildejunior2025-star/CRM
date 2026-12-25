@@ -178,11 +178,22 @@ serve(async (req) => {
       } else {
         if (!EVOLUTION_API_URL || !EVOLUTION_API_KEY) return json({ error: "Evolution nao configurada" }, 500)
 
-        res = await fetch(`${EVOLUTION_API_URL}/message/sendText/${alvo.instancia}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", apikey: EVOLUTION_API_KEY },
-          body: JSON.stringify({ number: alvo.telefone, text: alvo.mensagem }),
-        })
+        // Com midia_url vai como imagem, com a mensagem de legenda (arte de data
+        // comemorativa). Sem ela, texto puro como sempre.
+        res = alvo.midia_url
+          ? await fetch(`${EVOLUTION_API_URL}/message/sendMedia/${alvo.instancia}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", apikey: EVOLUTION_API_KEY },
+              body: JSON.stringify({
+                number: alvo.telefone, mediatype: "image", mimetype: "image/png",
+                caption: alvo.mensagem, media: alvo.midia_url, fileName: "feliz-natal-fwc.png",
+              }),
+            })
+          : await fetch(`${EVOLUTION_API_URL}/message/sendText/${alvo.instancia}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", apikey: EVOLUTION_API_KEY },
+              body: JSON.stringify({ number: alvo.telefone, text: alvo.mensagem }),
+            })
         resposta = await res.json().catch(() => ({}))
       }
 
