@@ -68,6 +68,10 @@
   .item .mini{flex-basis:100%;max-width:460px;margin:4px auto 0}
   .item .mini .cell.hit{background:var(--ok);color:#fff}
   .item .mini .cell.hit::after{display:none}
+  body.quase{background:#ff9800 !important}
+  body.ganhou{background:#1fa83c !important}
+  body.ganhou h1{color:#fff}
+  .vencedor.falta1{border-color:#e06c00;background:#fff3e0;color:#a84300}
   .digitar{display:flex;gap:8px;position:sticky;top:0;z-index:5;background:var(--card);padding:8px 0}
   .digitar input{flex:1;min-width:0;font-size:28px;font-weight:800;text-align:center}
   .digitar .btn{flex:0 0 auto}
@@ -347,7 +351,7 @@
   // ---------- telas ----------
   const $ = id => document.getElementById(id);
   const views = ['v-inicio','v-cartela','v-org'];
-  function mostrar(v){ document.querySelectorAll('.modal').forEach(m => m.classList.add('hidden')); views.forEach(x => $(x).classList.toggle('hidden', x!==v)); window.scrollTo(0,0); }
+  function mostrar(v){ if(v!=='v-org') document.body.classList.remove('quase','ganhou'); document.querySelectorAll('.modal').forEach(m => m.classList.add('hidden')); views.forEach(x => $(x).classList.toggle('hidden', x!==v)); window.scrollTo(0,0); }
   function rota(){
     const h = decodeURIComponent((location.hash||'').replace('#',''));
     if(h==='organizador'){ abrirOrg(); return; }
@@ -473,6 +477,13 @@
     const ganh = res.filter(x => x.r.cheia);
     $('vencedores').innerHTML = ganh.length
       ? '<div class="vencedor">🎉 BINGO! '+ganh.map(x=>x.c.titulo).join(', ')+'</div>' : '';
+    const porUma = res.filter(x => x.r.falta===1);
+    document.body.classList.toggle('ganhou', ganh.length>0);
+    document.body.classList.toggle('quase', !ganh.length && porUma.length>0);
+    if(!ganh.length && porUma.length){
+      $('vencedores').innerHTML = '<div class="vencedor falta1">🔥 Por uma bola: '+porUma.map(x =>
+        x.c.titulo+' (falta a '+x.c.grade.flat().find(n => n && !sorteadas.includes(n))+')').join(', ')+'</div>';
+    }
     const L = $('lista'); L.innerHTML = '';
     res.forEach(({c, r}) => {
       const it = document.createElement('div'); it.className = 'item'+(r.cheia?' ganhou':'');
