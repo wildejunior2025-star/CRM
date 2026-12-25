@@ -527,7 +527,7 @@ export default function PresencialSalao() {
       supabase.from('profiles').select('id, nome').eq('empresa_id', empresaId),
       // `setor` vem junto: é ele que diz qual categoria NÃO sai no papel — e
       // essas o garçom pega ele mesmo, sem esperar cozinha nenhuma (mig 0185).
-      supabase.from('categorias').select('nome, ordem, setor, hora_inicio, hora_fim, dias_semana, faixas_preco').eq('empresa_id', empresaId),
+      supabase.from('categorias').select('nome, ordem, setor, hora_inicio, hora_fim, dias_semana, sem_feriado, faixas_preco').eq('empresa_id', empresaId),
       // Complementos por produto. A tabela de vínculo não tem empresa_id e é lida por
       // todos (policy le_publico_pcg), então o "!inner" é o que garante a separação:
       // vira INNER JOIN com complemento_grupos, que a RLS já filtra por empresa — os
@@ -1144,12 +1144,17 @@ export default function PresencialSalao() {
   // sem perguntar nada antes. Quem dá o número é o banco (abrir_comanda_balcao):
   // dois atendentes clicando junto não podem receber o mesmo número. O nome do
   // cliente entra depois, lá dentro, pelo mesmo "Ligar cliente" das mesas.
+  const ultimaComandaBalcao = useRef(0)
   async function criarComandaBalcao() {
     if (exigeCaixa && !caixaAberto) {
       window.alert('⚠️ Abra o caixa primeiro (aba 💵 Caixa) pra abrir comanda.')
       return
     }
-    if (abrindoComanda) return
+    // Freio: no Braseiro (24/12/2026) 15 comandas vazias saíram em 4 segundos (Enter
+    // repetindo no botão). Uma comanda nova só a cada 2 segundos; o ref responde na
+    // hora, ao contrário do estado, que só muda no próximo desenho da tela.
+    if (abrindoComanda || Date.now() - ultimaComandaBalcao.current < 2000) return
+    ultimaComandaBalcao.current = Date.now()
     setAbrindoComanda(true)
     const { data, error } = await supabase.rpc('abrir_comanda_balcao', { p_nome: null, p_cliente_id: null })
     setAbrindoComanda(false)
@@ -3207,7 +3212,7 @@ export default function PresencialSalao() {
           {/* Comandas de balcão: nascem no botão, vêm antes das mesas e somem ao fechar. */}
           {comandaBalcaoAtiva && (
             <div role="button" tabIndex={0} onClick={criarComandaBalcao}
-              onKeyDown={ev => { if (ev.key === 'Enter') criarComandaBalcao() }}
+              onKeyDown={ev => { if (ev.key === 'Enter' && !ev.repeat) criarComandaBalcao() }}
               style={{
                 borderRadius: 9, padding: '7px 8px', cursor: abrindoComanda ? 'wait' : 'pointer', textAlign: 'center',
                 border: '1.5px dashed var(--primary)', background: 'rgba(124,58,237,.08)',

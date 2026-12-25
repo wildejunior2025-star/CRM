@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { feriadosDoAno } from './feriados'
 
 // Categoria que só vale em certa hora / certos dias (mig 0096 e 0220).
 //
@@ -25,6 +26,13 @@ import { useEffect, useMemo, useState } from 'react'
  */
 export function categoriaAbertaAgora(cat) {
   if (!cat) return true
+
+  // "Sem feriado" (Happy Hour do Braseiro, 25/12/2026: caiu numa sexta de Natal e
+  // vendeu, porque seg–sex não olha feriado). Só vale pra categoria que marcou.
+  if (cat.sem_feriado) {
+    const hoje = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Fortaleza' })
+    if (feriadosDoAno(Number(hoje.slice(0, 4)))[hoje]) return false
+  }
 
   const dias = cat.dias_semana
   if (Array.isArray(dias) && dias.length > 0) {
@@ -64,7 +72,7 @@ export async function itensForaDoHorario(supabase, empresaId, itens) {
   try {
     const [{ data: prods }, { data: cats }] = await Promise.all([
       supabase.from('produtos').select('id, categoria').in('id', ids),
-      supabase.from('categorias').select('nome, hora_inicio, hora_fim, dias_semana').eq('empresa_id', empresaId),
+      supabase.from('categorias').select('nome, hora_inicio, hora_fim, dias_semana, sem_feriado').eq('empresa_id', empresaId),
     ])
     const porNome = porNomeDeCategoria(cats)
     const categoriaDe = new Map((prods ?? []).map(p => [String(p.id), p.categoria]))
