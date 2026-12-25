@@ -65,6 +65,9 @@ serve(async (req) => {
     const pausaMin  = num(body.pausa_min, PAUSA_MIN_S, 20, 3600)
     const pausaMax  = Math.max(pausaMin, num(body.pausa_max, PAUSA_MAX_S, 20, 3600))
     const porRodada = num(body.por_rodada, 1, 1, POR_RODADA_MAX)
+    // Horario ajustavel por chamada (campanha pequena e amistosa, ex.: Feliz Natal).
+    const horaIni = num(body.hora_inicio, HORA_INICIO, 0, 23)
+    const horaFim = num(body.hora_fim, HORA_FIM, 1, 24)
 
     // Estado da campanha, pra responder sempre com o placar
     const contar = async (st: string) => {
@@ -89,7 +92,7 @@ serve(async (req) => {
     // FREIO 2 — horário comercial (BRT = UTC-3)
     const agora = new Date()
     const horaBRT = (agora.getUTCHours() + 24 - 3) % 24
-    if (horaBRT < HORA_INICIO || horaBRT >= HORA_FIM) {
+    if (horaBRT < horaIni || horaBRT >= horaFim) {
       return json({ esperando: `fora do horario (${horaBRT}h BRT)`, ...(await placar()) })
     }
 
