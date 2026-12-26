@@ -17,7 +17,7 @@ const cors = {
 const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY") ?? ""
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? ""
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? ""
-const MODELO = Deno.env.get("MODELO_CARDAPIO") ?? "claude-haiku-4-5-20251001"
+const MODELO = Deno.env.get("MODELO_CARDAPIO") ?? "claude-sonnet-5-6"
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors })
@@ -65,6 +65,12 @@ serve(async (req) => {
       "- 'descricao': ingredientes/explicação do item se aparecerem; senão null. Não invente.",
       "- Produto com TAMANHOS ou VARIAÇÕES de preço (ex.: 'Pizza Calabresa P 30 / M 40 / G 50', 'Suco 300ml 6 / 500ml 9'):",
       "  crie UM produto por variação, com o tamanho no nome (ex.: 'Pizza Calabresa (P)', 'Pizza Calabresa (G)').",
+      "- Quando o TÍTULO da categoria define o tipo (ex.: 'Cerveja 600ml', 'Cerveja em lata', 'Cerveja Long Neck'), NÃO ponha o título como prefixo do nome.",
+      "  Ponha o tipo no FIM do nome: 'Heineken 600ml', 'Skol (lata)', 'Heineken Long Neck'. Só faça isso quando o tipo não estiver no próprio nome do item.",
+      "- Número colado no nome que é só o PREÇO repetido (ex.: linha 'Heineken 10' com preço R$ 10,00) não faz parte do nome: devolva 'Heineken'.",
+      "- Item com o NOME riscado à caneta/rasurado foi retirado do cardápio: NÃO inclua.",
+      "- PREÇO riscado, coberto à caneta ou ilegível: use preco 0 e avise em 'avisos' qual categoria/itens ficaram sem preço. Não chute o valor.",
+      "- Leia com cuidado: foto de celular, letra pequena e nomes de bebida/marca regionais (Caranguejo, Caninha 51, Pitu, Ipioca, Red Label, Natu Nobilis, Domecq, Smirnoff). Não invente palavra que não está escrita.",
       "- Combos e promoções entram como produtos normais, numa categoria 'Combos' ou 'Promoções' se o cardápio tiver.",
       "- Adicionais/extras soltos (ex.: 'Bacon extra +3') viram produtos numa categoria 'Adicionais'.",
       "- Se o cardápio não tem título de categoria, agrupe por bom senso (Lanches, Bebidas, Sobremesas...).",
@@ -101,10 +107,15 @@ serve(async (req) => {
     }
 
     const data = await claudeRes.json()
-    const texto: string = data?.content?.[0]?.text ?? ""
+    // Modelos mais novos mandam um bloco "thinking" antes do texto: pega o bloco de texto.
+    const texto: string = (Array.isArray(data?.content) ? data.content : [])
+      .filter((b: any) => b?.type === "text").map((b: any) => b.text ?? "").join("\n")
     const ini = texto.indexOf("{")
     const fim = texto.lastIndexOf("}")
-    if (ini === -1 || fim === -1) return json({ ok: false, error: "Não consegui interpretar o cardápio." }, 422)
+    if (ini === -1 || fim === -1) {
+      console.error("Sem JSON na resposta:", JSON.stringify(data).slice(0, 600))
+      return json({ ok: false, error: "Não consegui interpretar o cardápio.", detalhe: JSON.stringify(data).slice(0, 400) }, 422)
+    }
 
     let parsed: any
     try { parsed = JSON.parse(texto.slice(ini, fim + 1)) } catch {
