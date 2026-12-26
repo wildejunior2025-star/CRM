@@ -7,6 +7,7 @@ import { useConfirmar } from '../hooks/useConfirmar'
 import { useAuth } from '../hooks/useAuth'
 import { useIfoodAtivo } from '../hooks/useIfoodAtivo'
 import PrecoEditavel from '../components/PrecoEditavel'
+import ImportarCardapioFoto from '../components/ImportarCardapioFoto'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import '../components/Page.css'
 
@@ -1965,6 +1966,7 @@ export default function Produtos() {
             title="Crie banners de promoção com IA pra sua Loja Online">
             ✨ Banners com IA
           </button>
+          <ImportarCardapioFoto empresaId={profile?.empresa_id} onDone={() => { loadCategorias(); loadProdutos() }} />
           <button className="btn btn-secondary" onClick={() => { setCategError(null); setShowCategModal(true) }}>
             ☰ Categorias
           </button>
