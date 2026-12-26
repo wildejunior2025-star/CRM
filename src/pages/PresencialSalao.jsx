@@ -2566,7 +2566,16 @@ export default function PresencialSalao() {
       // Só avisa quem ESPERAVA papel. Loja que desligou a conta automática não
       // precisa de um susto a cada fechamento dizendo que o papel não saiu.
       else if (contaSaiSozinha && papelImpressora() !== 'cozinha') {
-        window.alert('⚠️ A conta NÃO saiu no papel: este celular está sem a térmica conectada.\n\n'
+        // Varandas, 26/12/2026: o celular não tem térmica, mas o Painel de Pedidos
+        // do PC está aberto e imprime a conta sozinho (conta_impressa = false).
+        // O aviso era falso. Só avisa se NENHUM painel da loja está online
+        // (sinal de vida há menos de 2 min); na dúvida, avisa.
+        let painelOnline = false
+        try {
+          const { data: hb } = await supabase.from('empresas').select('last_heartbeat_at').eq('id', empresa.id).maybeSingle()
+          painelOnline = !!hb?.last_heartbeat_at && Date.now() - new Date(hb.last_heartbeat_at).getTime() < 2 * 60 * 1000
+        } catch { /* sem resposta: avisa */ }
+        if (!painelOnline) window.alert('⚠️ A conta NÃO saiu no papel: este celular está sem a térmica conectada.\n\n'
           + 'Conecte a impressora (aba Impressora) e use "Reenviar conta" na mesa azul. '
           + 'Se já tinha saído uma conta antes, ela está desatualizada — não entregue ao cliente.')
       }
