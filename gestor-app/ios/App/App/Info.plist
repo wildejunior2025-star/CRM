@@ -70,6 +70,12 @@
 	<string>O FWC Gestor usa o Bluetooth para imprimir os pedidos na impressora térmica da loja.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>O FWC Gestor usa a sua localização para mostrar à loja onde você está durante as entregas.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Durante uma entrega em andamento, ou enquanto você está online para receber entregas, o FWC Gestor envia sua localização para a loja mesmo com a tela bloqueada ou usando o mapa. O envio para quando as entregas acabam ou você fica offline.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>O FWC Gestor usa a câmera para tirar foto dos produtos e ler código de barras.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
