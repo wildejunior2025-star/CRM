@@ -5438,8 +5438,10 @@ function ModalMapaEntregador({ entregador, pos, paradas = [], empresa, agora, on
             style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', fontSize: 24, lineHeight: 1 }}>×</button>
         </div>
         <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-          Ponto de <strong>{pos ? quantoTempo(pos.atualizado_em, agora) : '—'}</strong>. O celular só manda a
-          posição com o app aberto — a cada entrega confirmada o ponto anda.
+          Ponto de <strong>{pos ? quantoTempo(pos.atualizado_em, agora) : '—'}</strong>.{' '}
+          {pos?.modo
+            ? 'O app novo manda a posição sozinho a cada 20 s durante a entrega, mesmo com a tela apagada.'
+            : 'Pelo navegador ou app antigo, a posição só anda com o app aberto — atualize o FWC Gestor pra ver ao vivo.'}
         </div>
         <div ref={divRef} style={{ width: '100%', height: 'clamp(380px, 60vh, 640px)', borderRadius: 10, overflow: 'hidden' }} />
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 12, color: 'var(--text-muted)' }}>
@@ -8847,7 +8849,7 @@ export default function PainelPedidos() {
     let vivo = true
     async function ler() {
       const { data } = await supabase.from('entregador_posicoes')
-        .select('entregador_id, lat, lng, precisao_m, atualizado_em')
+        .select('entregador_id, lat, lng, precisao_m, atualizado_em, modo')
         .eq('empresa_id', empresa.id)
       if (!vivo) return
       setPosEntregadores(Object.fromEntries((data ?? []).map(p => [p.entregador_id, p])))

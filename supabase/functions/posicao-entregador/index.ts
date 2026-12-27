@@ -14,7 +14,8 @@
 //
 // O QUE GRAVA
 // A mesma linha de sempre em entregador_posicoes (1 por motoboy, sem
-// histórico), com o mesmo freio de 20 s do app. `?modo=disponivel|entrega`.
+// histórico), com o mesmo freio de 20 s do app. O modo (entrega/disponivel) sai
+// do banco; o `?modo=` da URL é só informativo.
 // Posição de GPS falso (simulated) é jogada fora: no passo 2 (corridas) quem
 // estiver mais perto ganha a corrida, e GPS falso viraria trapaça.
 //
@@ -50,9 +51,6 @@ serve(async (req) => {
   // 200 = "recebi, não reenvie": GPS falso não vira erro pro aparelho ficar repetindo.
   if (p.simulated === true) return json(200, { ok: false, motivo: "simulado" })
 
-  const modoQ = new URL(req.url).searchParams.get("modo")
-  const modo = modoQ === "disponivel" ? "disponivel" : "entrega"
-
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
     auth: { persistSession: false },
   })
@@ -72,6 +70,31 @@ serve(async (req) => {
     .maybeSingle()
   if (ult && Date.now() - new Date(ult.atualizado_em).getTime() < FREIO_MS) return json(200, { ok: true, freio: true })
 
+  // AINDA TEM MOTIVO PRA RASTREAR? (teste de 23/12/2026: o pedido virou
+  // 'entregue' pelo auto-concluir de 6 h com o app FECHADO — ninguém abriu a
+  // página pra desligar, e o celular seguiu mandando por mais 3 h.)
+  // Só grava com entrega ativa ou online na fila; senão mata a chave e devolve
+  // 401: a posição para de aparecer pra loja na hora, e o celular desliga de vez
+  // quando o app for aberto de novo.
+  const { count: ativas } = await sb
+    .from("pedidos_delivery")
+    .select("id", { count: "exact", head: true })
+    .eq("entregador_id", chave.entregador_id)
+    .in("status", ["confirmado", "em_preparo", "pronto", "saiu_entrega"])
+  let temMotivo = (ativas ?? 0) > 0
+  if (!temMotivo) {
+    const { data: perfil } = await sb
+      .from("profiles")
+      .select("entregador_online, entregador_pausado")
+      .eq("id", chave.entregador_id)
+      .maybeSingle()
+    temMotivo = !!perfil?.entregador_online && !perfil?.entregador_pausado
+  }
+  if (!temMotivo) {
+    await sb.from("entregador_rastreio").delete().eq("entregador_id", chave.entregador_id)
+    return json(401, { erro: "sem entrega ativa" })
+  }
+
   const vel = num(p.speed), dir = num(p.bearing), prec = num(p.accuracy)
   const { error } = await sb.from("entregador_posicoes").upsert({
     entregador_id:  chave.entregador_id,
@@ -81,7 +104,8 @@ serve(async (req) => {
     precisao_m:     prec != null ? Math.round(prec) : null,
     velocidade_kmh: vel != null && vel >= 0 ? Math.min(999, Math.round(vel * 36) / 10) : null,
     direcao_graus:  dir != null && dir >= 0 ? Math.round(dir * 10) / 10 : null,
-    modo,
+    // O modo vem do banco, não do celular: o ?modo= da URL pode estar velho.
+    modo:           (ativas ?? 0) > 0 ? "entrega" : "disponivel",
     atualizado_em:  new Date().toISOString(),
   }, { onConflict: "entregador_id" })
   if (error) return json(500, { erro: "gravar" })

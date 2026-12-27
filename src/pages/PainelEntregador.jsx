@@ -1257,6 +1257,7 @@ export default function PainelEntregador() {
         precisao_m:    pos.coords.accuracy != null ? Math.round(pos.coords.accuracy) : null,
         velocidade_kmh: vel != null && vel >= 0 ? Math.min(999, Math.round(vel * 36) / 10) : null,
         direcao_graus:  dir != null && dir >= 0 ? Math.round(dir * 10) / 10 : null,
+        modo:          null, // ponto do navegador/app aberto, não do rastreio em segundo plano
         atualizado_em: new Date().toISOString(),
       }, { onConflict: 'entregador_id' })
     } catch { /* posição é bônus: nada na entrega pode parar por causa dela */ }
