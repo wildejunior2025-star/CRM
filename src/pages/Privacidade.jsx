@@ -158,7 +158,7 @@ export default function Privacidade() {
       <Link to="/" style={s.backLink}>← Voltar</Link>
 
       <h1 style={s.h1}>Política de Privacidade</h1>
-      <p style={s.updated}>Última atualização: 21 de junho de 2026</p>
+      <p style={s.updated}>Última atualização: 27 de dezembro de 2026</p>
 
       <div style={s.intro}>
         Esta Política de Privacidade descreve como a <strong>FWC INTERMEDIAÇÕES LTDA</strong> coleta, utiliza, armazena,
@@ -239,6 +239,36 @@ export default function Privacidade() {
         <li style={s.li}>Tokens de sessão JWT armazenados no localStorage do navegador.</li>
         <li style={s.li}>Carrinho de compras temporário armazenado no banco de dados (para bot WhatsApp).</li>
         <li style={s.li}>Coordenadas geográficas aproximadas (derivadas do endereço informado, para cálculo de entrega).</li>
+      </ul>
+
+      <h3 style={s.h3}>2.5. Localização dos entregadores (app FWC Gestor)</h3>
+      <ul style={s.ul}>
+        <li style={s.li}>
+          <strong>O que coletamos:</strong> a localização exata do aparelho do entregador (latitude, longitude,
+          precisão, velocidade e direção), <strong>inclusive em segundo plano</strong> — com o app fechado ou a tela
+          apagada.
+        </li>
+        <li style={s.li}>
+          <strong>Quando:</strong> somente enquanto o entregador está com uma entrega em andamento ou se colocou
+          como disponível (online) para receber entregas. A coleta para quando ele termina as entregas, fica offline
+          ou sai do app. Enquanto ela acontece, o Android mostra uma notificação fixa avisando.
+        </li>
+        <li style={s.li}>
+          <strong>Para quê:</strong> mostrar à loja (e, quando disponível, ao cliente do pedido) onde está o entregador
+          durante a entrega, responder “cadê meu pedido” e distribuir as entregas para o entregador mais próximo.
+        </li>
+        <li style={s.li}>
+          <strong>Quem vê:</strong> apenas a loja para a qual o entregador trabalha. Não vendemos nem compartilhamos a
+          localização com terceiros e não a usamos para publicidade.
+        </li>
+        <li style={s.li}>
+          <strong>Por quanto tempo:</strong> guardamos só a última posição de cada entregador, sem histórico de
+          trajetos.
+        </li>
+        <li style={s.li}>
+          <strong>Como desligar:</strong> a permissão pode ser retirada a qualquer momento nos Ajustes do celular
+          (Localização do app FWC Gestor). Sem ela o app continua funcionando, mas a loja não vê o entregador no mapa.
+        </li>
       </ul>
 
       {/* ─── 3. FINALIDADES ─── */}
