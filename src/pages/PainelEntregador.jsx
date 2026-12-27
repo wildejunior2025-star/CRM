@@ -1263,8 +1263,13 @@ export default function PainelEntregador() {
     } catch { /* posição é bônus: nada na entrega pode parar por causa dela */ }
   }
 
+  // App novo: o watchPosition faria o Android abrir a caixinha de permissão
+  // assim que a tela abre, ANTES do nosso aviso — a Play reprova (a divulgação
+  // tem que vir antes do pedido). Lá ele só liga depois que a localização já
+  // foi permitida pelo botão "Ativar".
+  const gpsNativoLiberado = !rastreioNativo || permNativa?.location === 'granted'
   useEffect(() => {
-    if (!navigator.geolocation) return
+    if (!navigator.geolocation || !gpsNativoLiberado) return
     const id = navigator.geolocation.watchPosition(
       pos => {
         // Safari não tem a API de Permissões pra localização, então o estado
@@ -1277,7 +1282,7 @@ export default function PainelEntregador() {
       { enableHighAccuracy: true, maximumAge: 60000, timeout: 15000 }
     )
     return () => navigator.geolocation.clearWatch(id)
-  }, [empresa?.id, user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [empresa?.id, user?.id, gpsNativoLiberado]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Bebidas da loja (pra alertar o motoqueiro): carrega 1x os produtos das
   // categorias de bebida. Se não carregar (RLS), o fallback por palavra-chave cobre.
