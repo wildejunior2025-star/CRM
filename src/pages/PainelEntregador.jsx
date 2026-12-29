@@ -1820,7 +1820,7 @@ export default function PainelEntregador() {
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.45 }}>
                     {!ligada
-                      ? 'A loja não consegue ver onde você está pra responder o cliente.'
+                      ? 'O app usa sua localização para a loja acompanhar suas entregas, mesmo com o app fechado. Toque em Ativar para ver os detalhes.'
                       : !modoRastreio
                         ? 'Liga sozinha quando você fica online ou pega uma entrega.'
                         : sempre
@@ -1860,30 +1860,40 @@ export default function PainelEntregador() {
           )
         })()}
 
-        {/* Aviso ANTES do pedido de permissão — a Play exige que o app explique,
-            com as próprias palavras, que a localização é usada com o app fechado. */}
+        {/* Aviso ANTES do pedido de permissão (divulgação em destaque da Play).
+            A 1ª versão foi recusada em 29/12: o cartão herdava o fundo escuro do
+            tema com letra escura (ilegível) e o texto não seguia o modelo da Play.
+            Agora: cores fixas (sempre legível), a frase no formato que a Play pede
+            — o que coleta, para quê, e "mesmo com o app fechado ou sem uso" — e
+            dois botões claros (Recusar / Aceitar). */}
         {avisoRastreio && (
-          <div style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-            <div style={{ background: 'var(--card, #1a1a2e)', color: 'var(--text)', borderRadius: 14, padding: 20, maxWidth: 420, lineHeight: 1.55 }}>
-              <div style={{ fontWeight: 900, fontSize: 17, marginBottom: 8 }}>📍 Sua localização nas entregas</div>
-              <p style={{ margin: '0 0 8px', fontSize: 14 }}>
-                O <strong>FWC Gestor</strong> coleta a sua localização para mostrar à loja e ao cliente onde você está
-                durante as entregas e enquanto você estiver online esperando entrega,
-                <strong> mesmo com o app fechado ou a tela apagada</strong>.
+          <div role="dialog" aria-modal="true" aria-labelledby="aviso-loc-titulo"
+            style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+            <div style={{ background: '#ffffff', color: '#111827', borderRadius: 16, padding: 22, maxWidth: 440, width: '100%', lineHeight: 1.55, boxShadow: '0 10px 40px rgba(0,0,0,.35)' }}>
+              <div style={{ fontSize: 40, textAlign: 'center', lineHeight: 1 }}>📍</div>
+              <h2 id="aviso-loc-titulo" style={{ fontWeight: 900, fontSize: 20, margin: '8px 0 12px', textAlign: 'center', color: '#111827' }}>
+                Uso da sua localização
+              </h2>
+              <p style={{ margin: '0 0 12px', fontSize: 15.5, color: '#111827' }}>
+                O <strong>FWC Gestor</strong> coleta dados da sua <strong>localização</strong> para mostrar à loja onde
+                você está durante as entregas, <strong>mesmo quando o app está fechado ou não está em uso</strong>.
               </p>
-              <p style={{ margin: '0 0 14px', fontSize: 13, color: 'var(--text-muted)' }}>
-                Ela só é usada enquanto você está online ou com entrega em andamento, e para quando você fica offline,
-                termina as entregas ou sai do app. Enquanto estiver ligada aparece uma notificação fixa.
-                Na próxima tela, escolha <strong>Permitir o tempo todo</strong> (ou “Sempre”).
+              <ul style={{ margin: '0 0 14px', paddingLeft: 20, fontSize: 14.5, color: '#374151' }}>
+                <li>Só é coletada enquanto você tem entrega em andamento ou está online para a loja.</li>
+                <li>Só a sua loja vê, para acompanhar a entrega e responder o cliente. Não é vendida nem usada em anúncios.</li>
+                <li>Para sozinha quando as entregas acabam, você fica offline ou sai do app. Enquanto estiver ligada, aparece uma notificação.</li>
+              </ul>
+              <p style={{ margin: '0 0 16px', fontSize: 13.5, color: '#4b5563' }}>
+                Ao aceitar, o celular vai pedir a permissão: escolha <strong>Permitir o tempo todo</strong> (ou “Sempre”).
               </p>
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <div style={{ display: 'flex', gap: 10 }}>
                 <button type="button" onClick={() => setAvisoRastreio(false)}
-                  style={{ background: 'none', border: '1px solid var(--border, #2a2a3a)', color: 'var(--text)', borderRadius: 8, padding: '9px 14px', cursor: 'pointer', fontSize: 13.5 }}>
-                  Agora não
+                  style={{ flex: 1, background: '#ffffff', border: '1.5px solid #9ca3af', color: '#111827', borderRadius: 10, padding: '12px 14px', cursor: 'pointer', fontSize: 15, fontWeight: 700 }}>
+                  Recusar
                 </button>
                 <button type="button" onClick={confirmarAvisoRastreio}
-                  style={{ background: '#16a34a', border: 'none', color: '#fff', borderRadius: 8, padding: '9px 16px', cursor: 'pointer', fontSize: 13.5, fontWeight: 800 }}>
-                  Continuar
+                  style={{ flex: 1, background: '#16a34a', border: 'none', color: '#ffffff', borderRadius: 10, padding: '12px 14px', cursor: 'pointer', fontSize: 15, fontWeight: 800 }}>
+                  Aceitar
                 </button>
               </div>
             </div>
