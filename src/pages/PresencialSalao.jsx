@@ -1939,6 +1939,22 @@ export default function PresencialSalao() {
   async function cancelarMesaDeVerdade() {
     if (!comandaSel) return
     setCancelando(true)
+    // Cobrança aberta (maquininha ou PIX online) sai junto. Antes a mesa era
+    // cancelada e o valor continuava na lista da maquininha: o cliente podia
+    // pagar uma conta que nem existia mais.
+    const abertas = pixPendentes.filter(x => x.comanda_id === comandaSel.id && x.status !== 'pago')
+    for (const cob of abertas) {
+      const ehMaq = cob.canal === 'maquininha'
+      const { data } = await supabase.functions.invoke(ehMaq ? 'comanda-maquininha' : 'comanda-pix', { body: { acao: 'cancelar', cobranca_id: cob.id } })
+        .catch(() => ({ data: null }))
+      if (data?.status === 'pago') {
+        setCancelando(false)
+        setConfirmarCancelar(false)
+        setAvisoPix({ tipo: 'pago', valor: Number(cob.valor), titulo: 'O cliente já pagou', texto: 'Essa cobrança foi paga antes do cancelamento, então a mesa não foi cancelada.' })
+        await loadMesas()
+        return
+      }
+    }
     await supabase.from('comandas').update({ status: 'cancelada' }).eq('id', comandaSel.id)
     if (comandaSel.mesa_id) await supabase.from('mesas').update({ status: 'livre' }).eq('id', comandaSel.mesa_id)
     setCancelando(false)
