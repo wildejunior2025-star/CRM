@@ -329,6 +329,11 @@ export default function PresencialSalao() {
   // cobrança dela mora na mesma lista dos PIX (pixPendentes), marcada canal 'maquininha'.
   const [maquininhas, setMaquininhas] = useState([])     // [{ id, apelido, terminal_id }]
   const [escolhendoMaq, setEscolhendoMaq] = useState(false)
+  // Painel "Cobrar na maquininha": qual máquina e como o cliente paga.
+  // A última máquina usada fica lembrada NESTE aparelho (cada garçom anda com a sua).
+  const [maqEscolhida, setMaqEscolhida] = useState(() => { try { return localStorage.getItem('fwc_maq_ultima') || null } catch { return null } })
+  const [maqTipo, setMaqTipo] = useState(null)            // 'debito' | 'credito' | 'pix' | null (cliente escolhe na máquina)
+  const [stoneFluxo, setStoneFluxo] = useState(null)      // 'listado' | 'direto' — no direto o tipo é obrigatório
   // Os PIX esperando pagamento, de TODAS as mesas. É isto que deixa o garçom
   // gerar o QR, mostrar e ir embora atender outra mesa: a cobrança não vive numa
   // tela aberta, vive na mesa.
@@ -537,7 +542,7 @@ export default function PresencialSalao() {
       // Clientes: usados só no fiado (quem fica devendo).
       supabase.from('clientes').select('id, nome, telefone').eq('empresa_id', empresaId).order('nome').limit(1000),
       // Maquininhas que a loja ligou (Loja → Pagamento). Sem nenhuma, o botão não aparece.
-      supabase.from('maquininhas').select('id, apelido, terminal_id').eq('empresa_id', empresaId).eq('ativa', true).order('created_at'),
+      supabase.from('maquininhas').select('id, apelido, terminal_id, provedor').eq('empresa_id', empresaId).eq('ativa', true).order('created_at'),
     ])
     if (emp.data) {
       setTaxaPct(Number(emp.data.taxa_servico_pct ?? 0))
@@ -554,6 +559,11 @@ export default function PresencialSalao() {
     // Só quem conectou o Mercado Pago vê o botão de PIX online (mig 0193).
     setMpConectado(mp.data === true)
     setMaquininhas(mq.data ?? [])
+    // Stone: o fluxo (listado/direto) mora em stone_contas, que o navegador não lê.
+    if ((mq.data ?? []).some(m => m.provedor === 'stone')) {
+      supabase.functions.invoke('comanda-maquininha', { body: { acao: 'stone_status' } })
+        .then(({ data }) => setStoneFluxo(data?.fluxo ?? null)).catch(() => {})
+    }
     // Cada produto escolhe se vende no salão/balcão (mig 0384).
     setProdutosTodos((ps.data ?? []).filter(p => p.vende_salao !== false))
     setGarcons(Object.fromEntries((gs.data ?? []).map(p => [p.id, p.nome])))
@@ -2651,6 +2661,8 @@ export default function PresencialSalao() {
     if (!comandaSel || !maquininhaId) return
     setPixMsg('')
     setEscolhendoMaq(false)
+    try { localStorage.setItem('fwc_maq_ultima', maquininhaId) } catch { /* sem storage */ }
+    setMaqEscolhida(maquininhaId)
     setPixGerando(true)
     try {
       const { data, error } = await supabase.functions.invoke('comanda-maquininha', {
@@ -2662,7 +2674,7 @@ export default function PresencialSalao() {
           criada_por: user?.id ?? null,
           cliente_id: clienteSel?.id ?? comandaSel.cliente_id ?? null,
           // Stone no modo Direto: a maquininha já abre no débito/crédito/PIX escolhido aqui.
-          tipo: ['debito', 'credito', 'pix'].includes(forma) ? forma : null,
+          tipo: maqTipo,
         },
       })
       const motivo = data?.error ?? (error ? (await error.context?.json?.().catch(() => null))?.error : null)
@@ -2676,7 +2688,7 @@ export default function PresencialSalao() {
       // e ele aparece lá com este nome — o mesmo que a função mandou pra Stone.
       const mesaDaConta = mesas.find(m => m.id === comandaSel.mesa_id)
       const rotulo = mesaDaConta?.numero != null ? `Mesa ${mesaDaConta.numero}` : 'Conta'
-      setPixAmpliado({ ...data, canal: 'maquininha', rotulo })
+      setPixAmpliado({ ...data, canal: 'maquininha', rotulo, tipo: maqTipo })
     } catch {
       setPixMsg('⚠️ Não consegui mandar pra maquininha. Tente de novo.')
     } finally {
@@ -3553,7 +3565,9 @@ export default function PresencialSalao() {
                       💳 {fmt(Number(cob.valor))} esperando na maquininha{maq?.apelido ? ` "${maq.apelido}"` : ''}
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.4, marginTop: 2 }}>
-                      {cob.provedor === 'stone'
+                      {cob.provedor === 'stone' && stoneFluxo === 'direto'
+                        ? 'A maquininha já abriu com o valor. Entregue ao cliente: quando aprovar, a conta fecha sozinha e a mesa fica livre.'
+                        : cob.provedor === 'stone'
                         ? <>Na maquininha Stone, abra a lista de pedidos e escolha <strong>{(() => { const m = mesas.find(x => x.id === comandaSel?.mesa_id); return m?.numero != null ? `Mesa ${m.numero}` : 'Conta' })()}</strong>. Dá pra dividir em mais de um cartão. Quando fechar o total, a mesa fica livre sozinha.</>
                         : 'O cliente passa o cartão (ou paga o QR) na própria maquininha. Quando aprovar, a conta fecha sozinha e a mesa fica livre.'}
                     </div>
@@ -4808,8 +4822,14 @@ export default function PresencialSalao() {
                   <div style={{ flex: '1 1 100%', padding: '9px 12px', borderRadius: 10, fontSize: 12.5, lineHeight: 1.45,
                     border: '1.5px solid #22c55e', background: 'rgba(34,197,94,.10)', color: 'var(--text)' }}>
                     {pixDaMesa.canal === 'maquininha' ? (
-                      <>💳 Esta mesa já está esperando <strong>{fmt(Number(pixDaMesa.valor))} na maquininha</strong>.
-                      Se receber por aqui, cancele a cobrança da maquininha antes (está na comanda).</>
+                      <>💳 Esta mesa já está esperando <strong>{fmt(Number(pixDaMesa.valor))} na maquininha</strong>
+                      {(() => { const mq = maquininhas.find(m => m.id === pixDaMesa.maquininha_id); return mq?.apelido ? ` "${mq.apelido}"` : '' })()}.
+                      Quando aprovar, a conta fecha sozinha. Pra receber de outro jeito, cancele antes.
+                      <button type="button" onClick={() => cancelarPixOnline(pixDaMesa.id)}
+                        style={{ display: 'block', marginTop: 7, fontSize: 12.5, fontWeight: 700, padding: '6px 14px', borderRadius: 999, cursor: 'pointer',
+                          border: '1.5px solid var(--border)', background: 'var(--bg)', color: 'var(--text)' }}>
+                        Cancelar cobrança da maquininha
+                      </button></>
                     ) : (
                       <>⚡ Esta mesa já tem um <strong>PIX de {fmt(Number(pixDaMesa.valor))}</strong> esperando.
                       Feche esta janela e o QR está na comanda. Se receber por aqui, cancele o PIX antes.</>
@@ -4820,29 +4840,102 @@ export default function PresencialSalao() {
                     PIX online: COBRA de verdade, e a mesa fecha sozinha quando o
                     Mercado Pago avisa que aprovou. O cliente escolhe débito,
                     crédito ou QR na própria maquininha. */}
-                {maquininhas.length > 0 && !pixDaMesa && (
+                {maquininhas.length > 0 && !pixDaMesa && !escolhendoMaq && (
                   <button type="button"
-                    onClick={() => (maquininhas.length === 1 ? cobrarNaMaquininha(maquininhas[0].id) : setEscolhendoMaq(v => !v))}
+                    onClick={() => {
+                      setPixMsg('')
+                      // Já abre com a forma marcada em cima, se for cartão/PIX.
+                      setMaqTipo(['debito', 'credito', 'pix'].includes(forma) ? forma : null)
+                      if (!maquininhas.some(m => m.id === maqEscolhida)) setMaqEscolhida(maquininhas[0].id)
+                      setEscolhendoMaq(true)
+                    }}
                     disabled={pixGerando || cashbackAplicado > 0 || faltaSel <= 0}
-                    style={{ flex: '1 1 100%', padding: '11px 0', borderRadius: 10, fontWeight: 800, fontSize: 13,
+                    style={{ flex: '1 1 100%', padding: '12px 0', borderRadius: 10, fontWeight: 800, fontSize: 14,
                       cursor: (pixGerando || cashbackAplicado > 0) ? 'not-allowed' : 'pointer',
                       border: '1.5px solid #0ea5e9', background: 'rgba(14,165,233,.12)', color: 'var(--text)',
                       opacity: (pixGerando || cashbackAplicado > 0 || faltaSel <= 0) ? .5 : 1 }}>
-                    {pixGerando ? '💳 Mandando pra maquininha...' : `💳 Cobrar na maquininha · ${fmt(faltaSel)}`}
+                    💳 Cobrar na maquininha · {fmt(faltaSel)}
                   </button>
                 )}
-                {maquininhas.length > 1 && !pixDaMesa && escolhendoMaq && !pixGerando && (
-                  <div style={{ flex: '1 1 100%', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <div style={{ flex: '1 1 100%', fontSize: 12, color: 'var(--text-muted)' }}>Qual maquininha?</div>
-                    {maquininhas.map((m, idx) => (
-                      <button key={m.id} type="button" onClick={() => cobrarNaMaquininha(m.id)}
-                        style={{ flex: '1 1 calc(50% - 3px)', padding: '9px 0', borderRadius: 10, cursor: 'pointer', fontWeight: 700, fontSize: 13,
-                          border: '1.5px solid #0ea5e9', background: 'transparent', color: 'var(--text)' }}>
-                        {m.apelido || `Maquininha ${idx + 1}`}
+                {/* Painel da maquininha: 1) qual máquina (se a loja tem mais de uma),
+                    2) como o cliente paga, 3) mandar. Não depende da forma marcada
+                    em cima — antes, com "Dinheiro" aceso, a Stone recusava. */}
+                {maquininhas.length > 0 && !pixDaMesa && escolhendoMaq && (() => {
+                  const maqAtual = maquininhas.find(m => m.id === maqEscolhida) ?? maquininhas[0]
+                  const tipoObrigatorio = maqAtual?.provedor === 'stone' && stoneFluxo === 'direto'
+                  const ocupadaPor = (m) => {
+                    // Stone no modo Listado guarda várias mesas na lista: nunca fica "ocupada".
+                    if (m.provedor === 'stone' && stoneFluxo !== 'direto') return null
+                    const cob = pixPendentes.find(x => x.canal === 'maquininha' && x.maquininha_id === m.id && x.status !== 'pago' && x.comanda_id !== comandaSel?.id)
+                    if (!cob) return null
+                    const c = comandas.find(x => x.id === cob.comanda_id)
+                    const mesa = mesas.find(x => x.id === c?.mesa_id)
+                    return mesa?.numero != null ? `Mesa ${mesa.numero}` : 'outra conta'
+                  }
+                  const ocupada = maqAtual ? ocupadaPor(maqAtual) : null
+                  const tipos = [
+                    { id: 'debito', label: 'Débito' },
+                    { id: 'credito', label: 'Crédito' },
+                    { id: 'pix', label: 'PIX' },
+                    ...(tipoObrigatorio ? [] : [{ id: null, label: 'Cliente escolhe' }]),
+                  ]
+                  const podeMandar = !!maqAtual && !ocupada && (!tipoObrigatorio || !!maqTipo) && !pixGerando
+                  const chip = (ativo) => ({
+                    padding: '10px 0', borderRadius: 10, cursor: 'pointer', fontWeight: 700, fontSize: 13,
+                    border: `1.5px solid ${ativo ? '#0ea5e9' : 'var(--border)'}`,
+                    background: ativo ? 'rgba(14,165,233,.18)' : 'transparent', color: 'var(--text)',
+                  })
+                  return (
+                    <div style={{ flex: '1 1 100%', padding: 12, borderRadius: 12, border: '1.5px solid #0ea5e9', background: 'rgba(14,165,233,.06)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                        <span style={{ fontWeight: 800, fontSize: 14 }}>💳 Cobrar {fmt(faltaSel)} na maquininha</span>
+                        <button type="button" onClick={() => setEscolhendoMaq(false)}
+                          style={{ border: 'none', background: 'transparent', color: 'var(--text-muted)', fontSize: 18, cursor: 'pointer', lineHeight: 1 }}>×</button>
+                      </div>
+                      {maquininhas.length > 1 && (
+                        <>
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 5 }}>Qual maquininha está com você?</div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+                            {maquininhas.map((m, idx) => {
+                              const oc = ocupadaPor(m)
+                              const ativo = m.id === maqAtual?.id
+                              return (
+                                <button key={m.id} type="button" onClick={() => setMaqEscolhida(m.id)}
+                                  style={{ ...chip(ativo), flex: '1 1 calc(50% - 3px)', padding: '8px 6px', opacity: oc && !ativo ? .55 : 1 }}>
+                                  {m.apelido || `Maquininha ${idx + 1}`}
+                                  {oc && <span style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#d97706' }}>ocupada · {oc}</span>}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </>
+                      )}
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 5 }}>
+                        Como o cliente vai pagar?{tipoObrigatorio ? '' : ' (opcional)'}
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {tipos.map(t => (
+                          <button key={String(t.id)} type="button" onClick={() => setMaqTipo(t.id)}
+                            style={{ ...chip(maqTipo === t.id), flex: `1 1 calc(${tipos.length > 3 ? 50 : 33}% - 6px)` }}>
+                            {t.label}
+                          </button>
+                        ))}
+                      </div>
+                      {ocupada && (
+                        <div style={{ fontSize: 12, color: '#d97706', marginTop: 8, lineHeight: 1.4 }}>
+                          Essa maquininha está com a cobrança da {ocupada}. Espere terminar, cancele lá ou escolha outra.
+                        </div>
+                      )}
+                      <button type="button" disabled={!podeMandar} onClick={() => cobrarNaMaquininha(maqAtual.id)}
+                        style={{ width: '100%', marginTop: 10, padding: '12px 0', borderRadius: 10, border: 'none', fontWeight: 800, fontSize: 14,
+                          background: '#0ea5e9', color: '#fff', cursor: podeMandar ? 'pointer' : 'not-allowed', opacity: podeMandar ? 1 : .5 }}>
+                        {pixGerando ? 'Mandando...'
+                          : tipoObrigatorio && !maqTipo ? 'Escolha débito, crédito ou PIX'
+                          : `Mandar ${fmt(faltaSel)}${maqTipo ? ` no ${({ debito: 'débito', credito: 'crédito', pix: 'PIX' })[maqTipo]}` : ''}${maquininhas.length > 1 ? ` pra ${maqAtual?.apelido || 'maquininha'}` : ''}`}
                       </button>
-                    ))}
-                  </div>
-                )}
+                    </div>
+                  )
+                })()}
                 {/* Chamado com () de propósito: `onClick={cobrarPixOnline}` passaria o
                     evento do clique como `valorParcial`, e a cobrança da conta inteira
                     quebrava antes de sair do navegador (o evento não vira JSON). O
@@ -5081,7 +5174,7 @@ export default function PresencialSalao() {
               <button type="button" onClick={confirmarFechamento} disabled={salvando || !podeReceber}
                 className="btn btn-primary" style={{ width: '100%', marginTop: 0, opacity: (salvando || !podeReceber) ? 0.5 : 1 }}>
                 {salvando ? 'Fechando...'
-                  : esperandoPix ? '⚡ Esperando o PIX cair — a conta fecha sozinha'
+                  : esperandoPix ? (pixDaMesa?.canal === 'maquininha' ? '💳 Esperando a maquininha — a conta fecha sozinha' : '⚡ Esperando o PIX cair — a conta fecha sozinha')
                   : !ehAdmin ? `Fechar e enviar pro caixa · ${fmt(faltaSel)}`
                   // No fiado não entra dinheiro agora: "Receber" mentiria no valor.
                   : valorFiado >= faltaSel - 0.05 ? `Fechar no fiado · ${fmt(faltaSel)}`
@@ -5216,7 +5309,13 @@ export default function PresencialSalao() {
             <div style={{ fontSize: 26, fontWeight: 900, color: 'var(--primary)', margin: '6px 0 2px' }}>
               {fmt(Number(pixAmpliado.valor))}
             </div>
-            {pixAmpliado.provedor === 'stone' ? (
+            {pixAmpliado.provedor === 'stone' && pixAmpliado.fluxo === 'direto' ? (
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+              A maquininha{pixAmpliado.maquininha && !/^[A-Z0-9_]{8,}$/.test(pixAmpliado.maquininha) ? ` "${pixAmpliado.maquininha}"` : ''} já abriu
+              {pixAmpliado.tipo ? <> no <strong>{({ debito: 'débito', credito: 'crédito', pix: 'PIX' })[pixAmpliado.tipo]}</strong></> : ''} com o valor.
+              Entregue ao cliente. Quando aprovar, a conta fecha sozinha.
+            </div>
+            ) : pixAmpliado.provedor === 'stone' ? (
             <div style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.45 }}>
               Na maquininha Stone, abra a <strong>lista de pedidos</strong> e escolha <strong>{pixAmpliado.rotulo || 'a mesa'}</strong>.
               O cliente paga ali, até em mais de um cartão. Quando fechar o total, a conta fecha sozinha.
