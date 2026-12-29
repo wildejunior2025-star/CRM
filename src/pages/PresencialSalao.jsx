@@ -2661,6 +2661,8 @@ export default function PresencialSalao() {
           aplicar_taxa: aplicarTaxa,
           criada_por: user?.id ?? null,
           cliente_id: clienteSel?.id ?? comandaSel.cliente_id ?? null,
+          // Stone no modo Direto: a maquininha já abre no débito/crédito/PIX escolhido aqui.
+          tipo: ['debito', 'credito', 'pix'].includes(forma) ? forma : null,
         },
       })
       const motivo = data?.error ?? (error ? (await error.context?.json?.().catch(() => null))?.error : null)
