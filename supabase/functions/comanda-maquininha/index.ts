@@ -153,9 +153,19 @@ async function criarNaStone(sb: SB, body: any, com: any, maq: any, aplicarTaxa: 
   const tipo = body.tipo === 'debito' ? 'debit' : body.tipo === 'credito' ? 'credit' : body.tipo === 'pix' ? 'pix' : null
   if (conta.fluxo === 'direto' && !tipo) return json({ error: 'Escolha débito, crédito ou PIX antes de mandar pra maquininha.' }, 400)
 
+  // Listado: a conta aparece na lista de TODAS as maquininhas Stone da loja, o
+  // garçom não precisa saber em qual está. Direto: só na escolhida (uma por vez).
+  let seriais: string | string[] = maq.terminal_id
+  if (conta.fluxo !== 'direto') {
+    const { data: todas } = await sb.from('maquininhas').select('terminal_id')
+      .eq('empresa_id', com.empresa_id).eq('provedor', 'stone').eq('ativa', true)
+    const lista = (todas ?? []).map((m: { terminal_id: string }) => m.terminal_id).filter(Boolean)
+    if (lista.length) seriais = lista
+  }
+
   const r = await criarPedido(conta.sk, {
     cobrancaId, valor: q.valorCobrar, rotulo: q.rotulo,
-    descricao: `${q.rotulo} · ${q.empresaNome}`, serial: maq.terminal_id, fluxo: conta.fluxo, tipo,
+    descricao: `${q.rotulo} · ${q.empresaNome}`, serial: seriais, fluxo: conta.fluxo, tipo,
   })
   const orderId = String(r.body?.id ?? '')
   if (!r.ok || !orderId.startsWith('or_')) {

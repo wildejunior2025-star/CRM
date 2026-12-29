@@ -334,6 +334,14 @@ export default function PresencialSalao() {
   const [maqEscolhida, setMaqEscolhida] = useState(() => { try { return localStorage.getItem('fwc_maq_ultima') || null } catch { return null } })
   const [maqTipo, setMaqTipo] = useState(null)            // 'debito' | 'credito' | 'pix' | null (cliente escolhe na máquina)
   const [stoneFluxo, setStoneFluxo] = useState(null)      // 'listado' | 'direto' — no direto o tipo é obrigatório
+  // Stone no modo Listado: a conta vai pra lista de TODAS as maquininhas Stone da
+  // loja (o servidor manda pra todas). Pro garçom elas viram uma opção só.
+  const maqsDaTela = (() => {
+    if (stoneFluxo === 'direto') return maquininhas
+    const stones = maquininhas.filter(m => m.provedor === 'stone')
+    if (stones.length < 2) return maquininhas
+    return [...maquininhas.filter(m => m.provedor !== 'stone'), { ...stones[0], apelido: 'Stone (todas)' }]
+  })()
   // Os PIX esperando pagamento, de TODAS as mesas. É isto que deixa o garçom
   // gerar o QR, mostrar e ir embora atender outra mesa: a cobrança não vive numa
   // tela aberta, vive na mesa.
@@ -3584,7 +3592,7 @@ export default function PresencialSalao() {
                       {cob.provedor === 'stone' && stoneFluxo === 'direto'
                         ? 'A maquininha já abriu com o valor. Entregue ao cliente: quando aprovar, a conta fecha sozinha e a mesa fica livre.'
                         : cob.provedor === 'stone'
-                        ? <>Na maquininha Stone, abra a lista de pedidos e escolha <strong>{(() => { const m = mesas.find(x => x.id === comandaSel?.mesa_id); return m?.numero != null ? `Mesa ${m.numero}` : 'Conta' })()}</strong>. Dá pra dividir em mais de um cartão. Quando fechar o total, a mesa fica livre sozinha.</>
+                        ? <>Em qualquer maquininha Stone da loja, abra a lista de pedidos e escolha <strong>{(() => { const m = mesas.find(x => x.id === comandaSel?.mesa_id); return m?.numero != null ? `Mesa ${m.numero}` : 'Conta' })()}</strong>. Dá pra dividir em mais de um cartão. Quando fechar o total, a mesa fica livre sozinha.</>
                         : 'O cliente passa o cartão (ou paga o QR) na própria maquininha. Quando aprovar, a conta fecha sozinha e a mesa fica livre.'}
                     </div>
                     <button type="button" onClick={() => cancelarPixOnline(cob.id)}
@@ -4860,9 +4868,16 @@ export default function PresencialSalao() {
                   <button type="button"
                     onClick={() => {
                       setPixMsg('')
+                      // Só Stone no modo Listado: não tem o que perguntar — a conta vai
+                      // pra lista de todas as maquininhas e o cliente escolhe lá.
+                      if (maqsDaTela.length === 1 && maqsDaTela[0].provedor === 'stone' && stoneFluxo !== 'direto') {
+                        setMaqTipo(null)
+                        cobrarNaMaquininha(maqsDaTela[0].id)
+                        return
+                      }
                       // Já abre com a forma marcada em cima, se for cartão/PIX.
                       setMaqTipo(['debito', 'credito', 'pix'].includes(forma) ? forma : null)
-                      if (!maquininhas.some(m => m.id === maqEscolhida)) setMaqEscolhida(maquininhas[0].id)
+                      if (!maqsDaTela.some(m => m.id === maqEscolhida)) setMaqEscolhida(maqsDaTela[0].id)
                       setEscolhendoMaq(true)
                     }}
                     disabled={pixGerando || cashbackAplicado > 0 || faltaSel <= 0}
@@ -4877,7 +4892,7 @@ export default function PresencialSalao() {
                     2) como o cliente paga, 3) mandar. Não depende da forma marcada
                     em cima — antes, com "Dinheiro" aceso, a Stone recusava. */}
                 {maquininhas.length > 0 && !pixDaMesa && escolhendoMaq && (() => {
-                  const maqAtual = maquininhas.find(m => m.id === maqEscolhida) ?? maquininhas[0]
+                  const maqAtual = maqsDaTela.find(m => m.id === maqEscolhida) ?? maqsDaTela[0]
                   const tipoObrigatorio = maqAtual?.provedor === 'stone' && stoneFluxo === 'direto'
                   const ocupadaPor = (m) => {
                     // Stone no modo Listado guarda várias mesas na lista: nunca fica "ocupada".
@@ -4908,11 +4923,11 @@ export default function PresencialSalao() {
                         <button type="button" onClick={() => setEscolhendoMaq(false)}
                           style={{ border: 'none', background: 'transparent', color: 'var(--text-muted)', fontSize: 18, cursor: 'pointer', lineHeight: 1 }}>×</button>
                       </div>
-                      {maquininhas.length > 1 && (
+                      {maqsDaTela.length > 1 && (
                         <>
                           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 5 }}>Qual maquininha está com você?</div>
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
-                            {maquininhas.map((m, idx) => {
+                            {maqsDaTela.map((m, idx) => {
                               const oc = ocupadaPor(m)
                               const ativo = m.id === maqAtual?.id
                               return (
@@ -4947,7 +4962,7 @@ export default function PresencialSalao() {
                           background: '#0ea5e9', color: '#fff', cursor: podeMandar ? 'pointer' : 'not-allowed', opacity: podeMandar ? 1 : .5 }}>
                         {pixGerando ? 'Mandando...'
                           : tipoObrigatorio && !maqTipo ? 'Escolha débito, crédito ou PIX'
-                          : `Mandar ${fmt(faltaSel)}${maqTipo ? ` no ${({ debito: 'débito', credito: 'crédito', pix: 'PIX' })[maqTipo]}` : ''}${maquininhas.length > 1 ? ` pra ${maqAtual?.apelido || 'maquininha'}` : ''}`}
+                          : `Mandar ${fmt(faltaSel)}${maqTipo ? ` no ${({ debito: 'débito', credito: 'crédito', pix: 'PIX' })[maqTipo]}` : ''}${maqsDaTela.length > 1 ? ` pra ${maqAtual?.apelido || 'maquininha'}` : ''}`}
                       </button>
                     </div>
                   )
@@ -5333,7 +5348,7 @@ export default function PresencialSalao() {
             </div>
             ) : pixAmpliado.provedor === 'stone' ? (
             <div style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.45 }}>
-              Na maquininha Stone, abra a <strong>lista de pedidos</strong> e escolha <strong>{pixAmpliado.rotulo || 'a mesa'}</strong>.
+              Em qualquer maquininha Stone da loja, abra a <strong>lista de pedidos</strong> e escolha <strong>{pixAmpliado.rotulo || 'a mesa'}</strong>.
               O cliente paga ali, até em mais de um cartão. Quando fechar o total, a conta fecha sozinha.
             </div>
             ) : (

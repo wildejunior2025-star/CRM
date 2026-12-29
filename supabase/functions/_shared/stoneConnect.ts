@@ -58,7 +58,7 @@ async function chamar(sk: string, metodo: string, caminho: string, corpo?: unkno
 //            total; o tipo (débito/crédito/pix) é obrigatório.
 export async function criarPedido(sk: string, p: {
   cobrancaId: string; valor: number; rotulo: string; descricao: string;
-  serial: string | null; fluxo: 'listado' | 'direto'; tipo: 'debit' | 'credit' | 'pix' | null; parcelas?: number;
+  serial: string | string[] | null; fluxo: 'listado' | 'direto'; tipo: 'debit' | 'credit' | 'pix' | null; parcelas?: number;
 }) {
   const centavos = Math.round(p.valor * 100)
   // deno-lint-ignore no-explicit-any
@@ -67,7 +67,10 @@ export async function criarPedido(sk: string, p: {
     display_name: p.rotulo.slice(0, 30),
     print_order_receipt: false,
   }
-  if (p.serial) poi.devices_serial_number = [p.serial]
+  // Listado: a conta vai pra TODAS as maquininhas da loja (o garçom pega qualquer
+  // uma e escolhe a mesa na lista). Direto: só a maquininha escolhida.
+  const seriais = (Array.isArray(p.serial) ? p.serial : [p.serial]).filter(Boolean) as string[]
+  if (seriais.length) poi.devices_serial_number = seriais
   if (p.fluxo === 'direto') {
     poi.payment_setup = {
       type: p.tipo ?? 'debit',
