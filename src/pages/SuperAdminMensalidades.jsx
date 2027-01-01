@@ -534,7 +534,10 @@ function CobrarWhatsApp({ loja, cfg, temAberta, recarregar, telInicial }) {
 function PopupCobranca({ tipo, c, loja, onFechar, onAbater, onPagar }) {
   const abatendo = tipo === 'abater'
   const [valor, setValor] = useState('')
-  const [texto, setTexto] = useState(abatendo ? 'Compra na loja' : 'PIX direto')
+  // Marcar paga abre VAZIO: antes vinha 'PIX direto' e o Wilde confirmava sem mudar
+  // mesmo quando era em mãos, e o fechamento do mês procurava no extrato um Pix que
+  // nunca existiu (Branka 29/12). Agora tem que escolher a forma.
+  const [texto, setTexto] = useState(abatendo ? 'Compra na loja' : '')
   const [erro, setErro] = useState(null)
   const [arquivo, setArquivo] = useState(null)
   const [salvando, setSalvando] = useState(false)
@@ -581,8 +584,18 @@ function PopupCobranca({ tipo, c, loja, onFechar, onAbater, onPagar }) {
               placeholder="0,00" value={valor} onChange={ev => setValor(ev.target.value)} />
           </label>
         )}
-        <label style={rotulo}>{abatendo ? 'Motivo' : 'Como foi pago'}
-          <input autoFocus={!abatendo} style={campo} value={texto} onChange={ev => setTexto(ev.target.value)} />
+        {!abatendo && (
+          <div style={{ display: 'flex', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
+            {[['em mãos', '💵 Em mãos'], ['PIX direto na conta da FWC', '🏦 PIX na conta da FWC'], ['PIX em outra conta', '📱 PIX em outra conta']].map(([v, r]) => (
+              <button key={v} type="button" onClick={() => setTexto(v)}
+                style={{ flex: '1 1 30%', padding: '10px 8px', borderRadius: 10, fontSize: 12.5, fontWeight: 800, cursor: 'pointer',
+                  border: `1.5px solid ${texto === v ? '#16a34a' : 'var(--border)'}`,
+                  background: texto === v ? 'rgba(22,163,74,.12)' : 'transparent', color: 'var(--text)' }}>{r}</button>
+            ))}
+          </div>
+        )}
+        <label style={rotulo}>{abatendo ? 'Motivo' : 'Como foi pago (escolha acima ou escreva)'}
+          <input style={campo} value={texto} onChange={ev => setTexto(ev.target.value)} />
         </label>
 
         {!abatendo && (
@@ -612,9 +625,9 @@ function PopupCobranca({ tipo, c, loja, onFechar, onAbater, onPagar }) {
         <div style={{ display: 'flex', gap: 8, marginTop: 18 }}>
           <button type="button" onClick={onFechar}
             style={{ ...botao, background: 'transparent', color: 'var(--text)', border: '1px solid var(--border)' }}>Cancelar</button>
-          <button type="submit" disabled={salvando || (abatendo && (!(desconto > 0) || desconto > atual))}
+          <button type="submit" disabled={salvando || (abatendo ? (!(desconto > 0) || desconto > atual) : !texto.trim())}
             style={{ ...botao, background: abatendo ? '#7c3aed' : '#16a34a',
-              opacity: salvando || (abatendo && (!(desconto > 0) || desconto > atual)) ? 0.5 : 1 }}>
+              opacity: salvando || (abatendo ? (!(desconto > 0) || desconto > atual) : !texto.trim()) ? 0.5 : 1 }}>
             {salvando ? 'Salvando…' : abatendo ? 'Abater' : 'Marcar paga'}
           </button>
         </div>
