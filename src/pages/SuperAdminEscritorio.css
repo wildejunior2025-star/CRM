@@ -13,7 +13,7 @@
 .esc-btn.primario { background: var(--roxo); border-color: var(--roxo); color: #fff; }
 .esc-btn.primario:hover { background: #6d28d9; }
 .esc-btn.verde { background: #16a34a; border-color: #16a34a; color: #fff; }
-.esc-btn.mini { padding: 6px 10px; font-size: 13px; border-radius: 8px; }
+.esc-btn.mini { padding: 9px 14px; font-size: 15px; border-radius: 8px; }
 
 .esc-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .esc-kpi { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 12px 14px; }
@@ -76,7 +76,7 @@
 
 /* ---------- painel lateral ---------- */
 .esc-fundo { position: fixed; inset: 0; background: rgba(17,24,39,.45); z-index: 1000; display: flex; justify-content: flex-end; }
-.esc-painel { width: min(620px, 100%); height: 100%; background: #fff; display: flex; flex-direction: column; box-shadow: -8px 0 30px rgba(0,0,0,.2); animation: esc-entra .2s ease-out; }
+.esc-painel { width: min(820px, 100%); height: 100%; background: #fff; display: flex; flex-direction: column; box-shadow: -8px 0 30px rgba(0,0,0,.2); animation: esc-entra .2s ease-out; }
 @keyframes esc-entra { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 .esc-painel-cab { display: flex; gap: 12px; align-items: center; padding: 14px 16px; border-bottom: 1px solid #e5e7eb; }
 .esc-painel-cab svg { width: 76px; height: 76px; flex: none; background: var(--roxo-claro); border-radius: 18px; }
@@ -97,26 +97,26 @@
 /* entregas */
 .esc-entrega { border: 1px solid #e5e7eb; border-radius: 12px; margin-bottom: 10px; overflow: hidden; background: #fff; }
 .esc-entrega-cab { display: flex; gap: 8px; align-items: center; padding: 10px 12px; cursor: pointer; }
-.esc-entrega-cab .tit { font-weight: 700; flex: 1; min-width: 0; }
-.esc-entrega-cab .sub { color: var(--cinza); font-size: 12px; font-weight: 400; display: block; }
-.esc-status { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+.esc-entrega-cab .tit { font-weight: 700; font-size: 17px; line-height: 1.3; flex: 1; min-width: 0; }
+.esc-entrega-cab .sub { color: var(--cinza); font-size: 14px; margin-top: 2px; font-weight: 400; display: block; }
+.esc-status { font-size: 13px; font-weight: 700; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
 .esc-status.fila { background: #f3f4f6; color: #4b5563; }
 .esc-status.trabalhando { background: #dbeafe; color: #1d4ed8; }
 .esc-status.aprovacao { background: #fef3c7; color: #b45309; }
 .esc-status.aprovado { background: #dcfce7; color: #15803d; }
 .esc-status.erro { background: #fee2e2; color: #b91c1c; }
 .esc-status.arquivado { background: #f3f4f6; color: #9ca3af; }
-.esc-entrega-corpo { border-top: 1px solid #f3f4f6; padding: 12px; }
-.esc-entrega-botoes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
-.esc-pedido { font-size: 13px; color: var(--cinza); background: #f9fafb; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; white-space: pre-wrap; }
+.esc-entrega-corpo { border-top: 1px solid #f3f4f6; padding: 16px; }
+.esc-entrega-botoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.esc-pedido { font-size: 14px; max-height: 120px; overflow-y: auto; color: var(--cinza); background: #f9fafb; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; white-space: pre-wrap; }
 .esc-erro { background: #fee2e2; color: #991b1b; border-radius: 8px; padding: 8px 10px; font-size: 13px; margin-bottom: 8px; }
 
-.esc-md { line-height: 1.55; font-size: 14.5px; word-wrap: break-word; }
-.esc-md h2, .esc-md h3, .esc-md h4 { margin: 14px 0 6px; font-size: 16px; color: #4c1d95; }
+.esc-md { line-height: 1.7; font-size: 18px; word-wrap: break-word; }
+.esc-md h2, .esc-md h3, .esc-md h4 { margin: 20px 0 8px; font-size: 20px; color: #4c1d95; }
 .esc-md h2:first-child, .esc-md h3:first-child { margin-top: 0; }
-.esc-md p { margin: 6px 0; }
+.esc-md p { margin: 10px 0; }
 .esc-md ul, .esc-md ol { margin: 6px 0; padding-left: 20px; }
-.esc-md li { margin: 3px 0; }
+.esc-md li { margin: 6px 0; }
 .esc-md hr { border: 0; border-top: 1px solid #e5e7eb; margin: 12px 0; }
 
 /* conversa */
