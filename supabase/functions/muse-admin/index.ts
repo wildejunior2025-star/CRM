@@ -42,6 +42,28 @@ async function nomesDosAgentes() {
   return new Map((data ?? []).map((a: any) => [a.id, `${a.nome} (${a.cargo})`]))
 }
 
+const semAcento = (x: unknown) => String(x ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim()
+const slugDe = (x: string) => semAcento(x).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50) || "loja"
+const escLike = (x: string) => x.replace(/[%_\\]/g, (c) => "\\" + c)
+
+async function acharLoja(ref?: string) {
+  const r = String(ref ?? "").trim()
+  if (!r) throw new ErroUso("Diga qual loja (nome ou parte do nome).")
+  if (UUID.test(r)) {
+    const { data } = await sb.from("empresas").select("id, nome").eq("id", r).maybeSingle()
+    if (!data) throw new ErroUso("Loja não encontrada.")
+    return data as { id: string; nome: string }
+  }
+  const { data } = await sb.from("empresas").select("id, nome").ilike("nome", `%${escLike(r)}%`).order("nome").limit(8)
+  const lista = (data ?? []) as { id: string; nome: string }[]
+  const exata = lista.filter((l) => semAcento(l.nome) === semAcento(r))
+  if (exata.length === 1) return exata[0]
+  if (lista.length === 1) return lista[0]
+  throw new ErroUso(lista.length
+    ? `Mais de uma loja combina: ${lista.map((l) => l.nome).join(", ")}. Diga qual.`
+    : "Não achei nenhuma loja com esse nome. Use loja_buscar.")
+}
+
 const ROTULO: Record<string, string> = {
   fila: "na fila", trabalhando: "trabalhando", aprovacao: "esperando a aprovação do Wilde",
   aprovado: "aprovado", erro: "deu erro", arquivado: "arquivado",
@@ -176,7 +198,147 @@ const FERRAMENTAS: any[] = [
       if (!c) throw new ErroUso("Não achei essa chave. Liste sem 'chave' pra ver as disponíveis.")
       return { chave: c.chave, titulo: c.titulo, conteudo: corta(c.conteudo, 8000), atualizado_em: quando(c.updated_at) }
     },
+  },,
+  {
+    name: "loja_buscar",
+    description: "Procura lojas da plataforma pelo nome. Mostra id, slug, situação (trial/ativo...), e-mail do dono e se está aberta pra pedidos online.",
+    inputSchema: { type: "object", properties: { busca: { type: "string", description: "Parte do nome. Vazio = as 15 mais recentes." } }, additionalProperties: false },
+    annotations: { title: "Buscar loja", readOnlyHint: true },
+    async run(_k: unknown, a: any) {
+      const q = String(a.busca ?? "").trim()
+      let qb = sb.from("empresas").select("id, nome, slug, status, plano, trial_fim, email_contato, delivery_ativo, created_at")
+      qb = q ? qb.ilike("nome", `%${escLike(q)}%`).order("nome") : qb.order("created_at", { ascending: false })
+      const { data } = await qb.limit(15)
+      return { lojas: (data ?? []).map((e: any) => ({ ...e, created_at: quando(e.created_at) })) }
+    },
   },
+  {
+    name: "loja_criar",
+    description: "ABRE UMA LOJA NOVA na plataforma: cria o login do dono e a loja (começa em teste de 14 dias). Depois cadastre o cardápio com cardapio_adicionar. Se não mandar senha, gera uma; ela só aparece nesta resposta: repasse ao Wilde e peça pro dono trocar no primeiro acesso.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        nome_loja: { type: "string" },
+        dono_nome: { type: "string" },
+        dono_email: { type: "string", description: "E-mail do dono (será o login)." },
+        telefone: { type: "string", description: "WhatsApp/telefone da loja com DDD. Opcional." },
+        senha: { type: "string", description: "Opcional, mínimo 6 caracteres. Sem isso, gera uma." },
+      },
+      required: ["nome_loja", "dono_nome", "dono_email"], additionalProperties: false,
+    },
+    annotations: { title: "Criar loja", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    async run(_k: unknown, a: any) {
+      const nome = String(a.nome_loja ?? "").replace(/\s+/g, " ").trim()
+      const dono = String(a.dono_nome ?? "").replace(/\s+/g, " ").trim()
+      const email = String(a.dono_email ?? "").trim().toLowerCase()
+      if (nome.length < 2 || nome.length > 80) throw new ErroUso("Nome da loja inválido (2 a 80 letras).")
+      if (!dono) throw new ErroUso("Falta o nome do dono.")
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ErroUso("E-mail do dono inválido.")
+      const { data: jaEmail } = await sb.from("profiles").select("id").ilike("email", escLike(email)).limit(1)
+      if (jaEmail?.length) throw new ErroUso("Já existe um login com esse e-mail. Use outro ou veja loja_buscar.")
+      const { data: jaNome } = await sb.from("empresas").select("id, nome").ilike("nome", escLike(nome)).limit(1)
+      if (jaNome?.length) throw new ErroUso(`Já existe uma loja chamada "${jaNome[0].nome}". Confirme com o Wilde se é outra mesmo e use um nome diferente.`)
+      const tel = String(a.telefone ?? "").replace(/\D/g, "")
+      let senha = String(a.senha ?? "")
+      if (senha && senha.length < 6) throw new ErroUso("A senha precisa ter pelo menos 6 caracteres.")
+      const gerada = !senha
+      if (gerada) {
+        const b = crypto.getRandomValues(new Uint8Array(8))
+        senha = [...b].map((x) => "abcdefghjkmnpqrstuvwxyz23456789"[x % 31]).join("")
+      }
+      const { data: u, error } = await sb.auth.admin.createUser({
+        email, password: senha, email_confirm: true,
+        user_metadata: { nome: dono, tipo_cadastro: "empresa", nome_empresa: nome, ...(tel ? { telefone: tel } : {}) },
+      })
+      if (error || !u?.user) throw new Error(error?.message ?? "não criou o usuário")
+      const { data: perfil } = await sb.from("profiles").select("empresa_id").eq("id", u.user.id).maybeSingle()
+      if (!perfil?.empresa_id) throw new Error("usuário criado mas a loja não apareceu")
+      // slug limpo e único
+      const base = slugDe(nome); let slug = base
+      for (let i = 2; i < 30; i++) {
+        const { data: ex } = await sb.from("empresas").select("id").eq("slug", slug).neq("id", perfil.empresa_id).limit(1)
+        if (!ex?.length) break
+        slug = `${base}-${i}`
+      }
+      await sb.from("empresas").update({ slug }).eq("id", perfil.empresa_id)
+      await sb.from("muse_loja_log").insert({ empresa_id: perfil.empresa_id, acao: "admin:loja_criar", antes: null, depois: { nome, slug, dono_email: email } })
+      return {
+        situacao: "criada", loja: nome, empresa_id: perfil.empresa_id, slug, login_email: email,
+        ...(gerada ? { senha_inicial: senha } : { senha: "a que você mandou" }),
+        plano: "teste de 14 dias",
+        proximos_passos: "Cadastrar o cardápio (cardapio_adicionar). Endereço, horário, taxa de entrega e impressora ainda são pelo gestor da loja.",
+      }
+    },
+  },
+  {
+    name: "cardapio_adicionar",
+    description: "Cadastra VÁRIOS itens de cardápio de uma vez numa loja (até 80 por chamada), já criando as categorias que faltarem. Serve pra montar o cardápio a partir de foto ou lista: leia tudo, confira os preços com o Wilde se algo estiver ilegível, e mande. Produto com nome idêntico a um que já existe na loja é pulado (nome parecido entra). Sem controle de estoque. Mostra o que criou e o que pulou.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        loja: { type: "string", description: "Nome ou id da loja." },
+        itens: {
+          type: "array", maxItems: 80,
+          items: {
+            type: "object",
+            properties: {
+              categoria: { type: "string", description: "Ex.: Hambúrgueres, Bebidas, Porções." },
+              nome: { type: "string" },
+              preco: { type: "number", description: "Em reais." },
+              descricao: { type: "string", description: "Opcional: ingredientes etc." },
+            },
+            required: ["categoria", "nome", "preco"], additionalProperties: false,
+          },
+        },
+      },
+      required: ["loja", "itens"], additionalProperties: false,
+    },
+    annotations: { title: "Adicionar itens ao cardápio", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    async run(_k: unknown, a: any) {
+      const l = await acharLoja(a.loja)
+      const itens = Array.isArray(a.itens) ? a.itens : []
+      if (!itens.length) throw new ErroUso("Mande ao menos um item.")
+      if (itens.length > 80) throw new ErroUso("No máximo 80 itens por vez. Mande em partes.")
+      const { data: cats } = await sb.from("categorias").select("id, nome, ordem").eq("empresa_id", l.id)
+      const catPorNome = new Map<string, string>((cats ?? []).map((c: any) => [semAcento(c.nome), c.nome]))
+      let prox = Math.max(0, ...(cats ?? []).map((c: any) => Number(c.ordem) || 0)) + 1
+      const { data: jaTem } = await sb.from("produtos").select("nome").eq("empresa_id", l.id).is("arquivado_em", null).limit(3000)
+      const nomesExistentes = new Set((jaTem ?? []).map((p: any) => semAcento(p.nome)))
+      const novasCats: string[] = [], criar: any[] = [], pulados: string[] = [], invalidos: string[] = []
+      for (const it of itens) {
+        const nome = String(it.nome ?? "").replace(/\s+/g, " ").trim()
+        const catTxt = String(it.categoria ?? "").replace(/\s+/g, " ").trim()
+        const preco = Math.round(Number(it.preco) * 100) / 100
+        if (!nome || nome.length > 120 || !catTxt || !Number.isFinite(preco) || preco <= 0 || preco > 10000) { invalidos.push(nome || "(sem nome)"); continue }
+        if (nomesExistentes.has(semAcento(nome))) { pulados.push(nome); continue }
+        nomesExistentes.add(semAcento(nome))
+        let catNome = catPorNome.get(semAcento(catTxt))
+        if (!catNome) {
+          catNome = catTxt
+          catPorNome.set(semAcento(catTxt), catTxt)
+          novasCats.push(catTxt)
+          const { error } = await sb.from("categorias").insert({ empresa_id: l.id, nome: catTxt, ordem: prox++ })
+          if (error) throw new Error(error.message)
+        }
+        criar.push({
+          empresa_id: l.id, nome, categoria: catNome, preco_venda: preco, preco_app: 0, controla_estoque: false,
+          ...(it.descricao ? { descricao: String(it.descricao).trim().slice(0, 500) } : {}),
+        })
+      }
+      if (criar.length) {
+        const { error } = await sb.from("produtos").insert(criar)
+        if (error) throw new Error(error.message)
+      }
+      await sb.from("muse_loja_log").insert({ empresa_id: l.id, acao: "admin:cardapio_adicionar", antes: null, depois: { criados: criar.length, categorias_novas: novasCats, pulados: pulados.length } })
+      return {
+        loja: l.nome, itens_criados: criar.length, categorias_novas: novasCats,
+        ...(pulados.length ? { pulados_por_ja_existir: pulados } : {}),
+        ...(invalidos.length ? { ignorados_por_dado_invalido: invalidos, aviso: "Esses ficaram sem preço válido ou sem nome: confirme com o Wilde e mande de novo." } : {}),
+        aviso_fotos: "Os itens entram sem foto. O setor de impressão das categorias novas começa como 'salão': ajuste no gestor da loja se for cozinha.",
+      }
+    },
+  }
+
 ]
 
 const VERSOES = ["2025-11-25", "2025-06-18", "2025-03-26"]
@@ -192,7 +354,7 @@ async function atender(m: any) {
       protocolVersion: VERSOES.includes(pedida) ? pedida : VERSOES[0],
       capabilities: { tools: {} },
       serverInfo: { name: "fwc-admin", title: "FWC Gestão", version: "1.0.0" },
-      instructions: "Você ajuda o Wilde, dono da plataforma FWC Inter, a tocar a empresa. Por enquanto cuida do Escritório: a equipe de funcionários de IA (Helena, Estela, Bruno, Lara, Caio, Mila, Vitor, Diego, Carla, Nina, Fábio, Dra. Regina...) que produz conteúdo e trabalho e entrega tudo numa Caixa de aprovação. " +
+      instructions: "Você ajuda o Wilde, dono da plataforma FWC Inter, a tocar a empresa. Cuida de duas frentes. (1) Abrir loja: loja_buscar, loja_criar e cardapio_adicionar (monte o cardápio lendo a foto ou lista que o Wilde mandar; confira preços duvidosos antes). Nunca crie loja sem o Wilde pedir e confirmar nome, dono e e-mail. (2) Escritório: a equipe de funcionários de IA (Helena, Estela, Bruno, Lara, Caio, Mila, Vitor, Diego, Carla, Nina, Fábio, Dra. Regina...) que produz conteúdo e trabalho e entrega tudo numa Caixa de aprovação. " +
         "Comece por escritorio_resumo. Pra ajudar a decidir, leia a tarefa inteira (escritorio_ver_tarefa) e dê sua opinião curta. NUNCA aprove, recuse ou arquive sem o Wilde mandar, e uma tarefa por vez. Datas no fuso de Brasília.",
     })
   }

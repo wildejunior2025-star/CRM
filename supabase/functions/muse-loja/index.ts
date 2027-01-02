@@ -132,7 +132,7 @@ const FERRAMENTAS: any[] = [
         loja: l.nome, encontrados: lista.length,
         produtos: lista.slice(0, 30).map((p: any) => ({
           id: p.id, nome: p.nome, categoria: p.categoria, preco_salao: Number(p.preco_venda),
-          preco_app_delivery: p.preco_app == null ? null : Number(p.preco_app), ativo: p.ativo,
+          preco_app_delivery: Number(p.preco_app) > 0 ? Number(p.preco_app) : null, ativo: p.ativo,
         })),
         ...(lista.length > 30 ? { aviso: "Tem mais que 30: refine a busca." } : {}),
       }
@@ -163,11 +163,11 @@ const FERRAMENTAS: any[] = [
       const qual = a.qual ?? "todos"
       const patch: Record<string, number> = {}
       if (qual === "todos") {
-        if (p.preco_app != null && Number(p.preco_app) !== Number(p.preco_venda)) {
+        if (Number(p.preco_app) > 0 && Number(p.preco_app) !== Number(p.preco_venda)) {
           throw new ErroUso(`O salão está ${brl(p.preco_venda)} e o app/delivery ${brl(p.preco_app)}. Pergunte qual mudar (salao, app ou todos) e mande em 'qual'; 'todos' só vale quando são iguais — se quiser igualar, mande qual=salao e qual=app em seguida.`)
         }
         patch.preco_venda = preco
-        if (p.preco_app != null) patch.preco_app = preco
+        if (Number(p.preco_app) > 0) patch.preco_app = preco
       } else if (qual === "salao") patch.preco_venda = preco
       else if (qual === "app") patch.preco_app = preco
       else throw new ErroUso("qual deve ser todos, salao ou app.")
@@ -321,7 +321,7 @@ Deno.serve(async (req) => {
   const chave = (req.headers.get("Authorization") ?? "").match(/^Bearer\s+(\S+)$/i)?.[1]
   const hash = chave ? await sha256Hex(chave) : null
   const { data: k } = hash
-    ? await sb.from("muse_loja_chaves").select("id, escopo, empresa_id, empresas_permitidas, nome, usada_em").eq("chave_hash", hash).is("revogada_em", null).maybeSingle()
+    ? await sb.from("muse_loja_chaves").select("id, escopo, empresa_id, empresas_permitidas, nome, usada_em").eq("chave_hash", hash).eq("escopo", "loja").is("revogada_em", null).maybeSingle()
     : { data: null }
   if (!k) return new Response(JSON.stringify({ error: "Chave inválida" }), { status: 401, headers: { ...CORS, "Content-Type": "application/json", "WWW-Authenticate": "Bearer" } })
   if (!k.usada_em || Date.now() - Date.parse(k.usada_em) > 60000) {
