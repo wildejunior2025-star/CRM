@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import '../components/Page.css'
 import { recadoDeErro } from '../lib/erroRede'
+import SuperAdminMuse from './SuperAdminMuse'
 
 const SUPABASE_URL = 'https://ycytrsqdvrviihkqfvno.supabase.co'
 const BUCKET = 'plataforma'
@@ -973,6 +974,9 @@ export default function SuperAdminConfig() {
             ))}
           </div>
         </div>
+
+        {/* Muse (IA da Meta) nas lojas */}
+        <SuperAdminMuse />
 
         {/* Link Raiz */}
         <div className="card" style={{ padding: 28, breakInside: 'avoid', marginBottom: 20 }}>
