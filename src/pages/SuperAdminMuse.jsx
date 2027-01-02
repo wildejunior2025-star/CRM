@@ -9,9 +9,9 @@ const NOMES_ACAO = {
   fechar_loja: 'Fechou a loja', abrir_loja: 'Abriu a loja', mudar_preco: 'Mudou preço', renomear_item: 'Renomeou item',
 }
 
-async function chamar(corpo) {
+async function chamar(corpo, funcao = 'muse-loja') {
   const { data: { session } } = await supabase.auth.getSession()
-  const r = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/muse-loja`, {
+  const r = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/${funcao}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
     body: JSON.stringify(corpo),
@@ -40,10 +40,14 @@ export default function SuperAdminMuse() {
   const [busca, setBusca] = useState('')
   const [trabalhando, setTrabalhando] = useState(false)
   const [erro, setErro] = useState('')
-  const [nova, setNova] = useState(null) // { chave, endereco, titulo }
+  const [nova, setNova] = useState(null) // { chave, endereco, titulo, nome }
+  const [admin, setAdmin] = useState(null)
 
   async function carregar() {
-    try { setEstado(await chamar({ action: 'situacao' })) } catch (e) { setErro(e.message) }
+    try {
+      const [l, a] = await Promise.all([chamar({ action: 'situacao' }), chamar({ action: 'situacao' }, 'muse-admin')])
+      setEstado(l); setAdmin(a)
+    } catch (e) { setErro(e.message) }
   }
   useEffect(() => {
     carregar()
@@ -70,22 +74,21 @@ export default function SuperAdminMuse() {
     setTrabalhando(false)
   }
 
-  async function gerarSuper() {
-    const nomes = window.prompt('Quais lojas a conexão de teste pode mexer? Escreva o nome exato de cada uma, separado por vírgula.')
-    if (!nomes) return
-    const ids = []
-    for (const n of nomes.split(',').map(s => s.trim()).filter(Boolean)) {
-      const achou = empresas.find(e => e.nome.toLowerCase() === n.toLowerCase())
-      if (!achou) { setErro(`Não achei a loja "${n}". Escreva o nome igual ao do sistema.`); return }
-      ids.push(achou.id)
-    }
-    if ((estado?.super ?? []).length && !window.confirm('Já existe uma conexão de super admin. Gerar uma nova desliga a antiga. Continuar?')) return
+  async function gerarAdmin() {
+    if (admin?.conexao && !window.confirm('Já existe a sua conexão. Gerar uma nova desliga a antiga (o Muse deixa de funcionar até você colar a chave nova). Continuar?')) return
     setTrabalhando(true); setErro('')
     try {
-      const r = await chamar({ action: 'gerar_super', empresas: ids })
-      setNova({ chave: r.chave, endereco: r.endereco, titulo: 'Super ADM (teste)' })
+      const r = await chamar({ action: 'gerar' }, 'muse-admin')
+      setNova({ chave: r.chave, endereco: r.endereco, titulo: 'Sua conexão (dono do sistema)', nome: 'FWC Gestão' })
       await carregar()
     } catch (e) { setErro(e.message) }
+    setTrabalhando(false)
+  }
+
+  async function desligarAdmin() {
+    if (!window.confirm('Desligar a sua conexão? O Muse deixa de enxergar o Escritório.')) return
+    setTrabalhando(true); setErro('')
+    try { await chamar({ action: 'revogar' }, 'muse-admin'); await carregar() } catch (e) { setErro(e.message) }
     setTrabalhando(false)
   }
 
@@ -103,8 +106,7 @@ export default function SuperAdminMuse() {
     <div className="card" style={{ padding: 28, breakInside: 'avoid', marginBottom: 20 }}>
       <h2 style={{ margin: '0 0 4px', fontSize: 16, fontWeight: 700 }}>🤖 Muse nas lojas</h2>
       <p style={{ margin: '0 0 16px', fontSize: 13, color: 'var(--text-muted)' }}>
-        O dono liga o Muse (IA da Meta) ao WhatsApp pessoal dele e pede pra abrir/fechar a loja, mudar preço e renomear item.
-        Uma conexão por loja. Não mexe em dinheiro, pedido nem cobrança.
+        Conexões do Muse (IA da Meta). Cada dono de loja liga o dele pra abrir/fechar a loja, mudar preço e renomear item (uma por loja, sem dinheiro, pedido nem cobrança). A sua, de dono do sistema, é separada.
       </p>
 
       {erro && <div style={{ padding: '8px 12px', borderRadius: 8, fontSize: 13, marginBottom: 12, background: 'rgba(239,68,68,.12)', color: '#dc2626' }}>{erro}</div>}
@@ -114,7 +116,7 @@ export default function SuperAdminMuse() {
           <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Conexão criada: {nova.titulo}</div>
           <div style={{ ...sub, marginBottom: 10 }}>A chave só aparece agora. Copie e cole no formulário do Muse. Se perder, gere outra.</div>
           <div style={{ display: 'grid', gap: 8 }}>
-            {[['Nome', 'FWC Lojas'], ['Endereço', nova.endereco], ['Chave (Authorization: Bearer)', nova.chave]].map(([rot, val]) => (
+            {[['Nome', nova.nome || 'FWC Lojas'], ['Endereço', nova.endereco], ['Chave (Authorization: Bearer)', nova.chave]].map(([rot, val]) => (
               <div key={rot}>
                 <div style={sub}>{rot}</div>
                 <div style={{ display: 'flex', gap: 8 }}>
@@ -129,29 +131,29 @@ export default function SuperAdminMuse() {
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
             <div style={{ flex: 1, padding: '6px 10px', borderRadius: 8, fontSize: 12, background: 'var(--bg-secondary)', border: '1px solid var(--border)' }}>
-              {`Quero ligar um conector personalizado. Nome: FWC Lojas. Endereço: ${nova.endereco}. Autenticação: chave no cabeçalho Authorization (Bearer).`}
+              {`Quero ligar um conector personalizado. Nome: ${nova.nome || 'FWC Lojas'}. Endereço: ${nova.endereco}. Autenticação: chave no cabeçalho Authorization (Bearer).`}
             </div>
-            <Copiar rotulo="Copiar mensagem" texto={`Quero ligar um conector personalizado. Nome: FWC Lojas. Endereço: ${nova.endereco}. Autenticação: chave no cabeçalho Authorization (Bearer).`} />
+            <Copiar rotulo="Copiar mensagem" texto={`Quero ligar um conector personalizado. Nome: ${nova.nome || 'FWC Lojas'}. Endereço: ${nova.endereco}. Autenticação: chave no cabeçalho Authorization (Bearer).`} />
           </div>
           <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 10 }} onClick={() => setNova(null)}>Já copiei, fechar</button>
         </div>
       )}
 
-      {/* Teste do Super ADM */}
+      {/* Conexão do dono do sistema */}
       <div style={{ padding: 12, borderRadius: 10, border: '1px solid var(--border)', marginBottom: 14 }}>
-        <div style={{ fontWeight: 700, fontSize: 13.5 }}>Conexão de teste (Super ADM)</div>
-        <div style={{ ...sub, marginBottom: 8 }}>Uma só, pra você testar. Escolhe a loja pelo nome na conversa, só entre as liberadas.</div>
-        {(estado?.super ?? []).map(c => (
-          <div key={c.id} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, fontSize: 13 }}>
+        <div style={{ fontWeight: 700, fontSize: 13.5 }}>Sua conexão (dono do sistema)</div>
+        <div style={{ ...sub, marginBottom: 8 }}>Separada das lojas. O seu Muse enxerga o Escritório: resumo, Caixa de aprovação, equipe e Cérebro, e decide uma tarefa por vez (aprovar, refazer, arquivar). Não mexe em dinheiro.</div>
+        {admin?.conexao && (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, fontSize: 13 }}>
             <div style={{ flex: 1 }}>
-              <div>Lojas liberadas: <b>{c.permitidas.map(p => p.nome).join(', ') || '—'}</b></div>
-              <div style={sub}>{c.usada_em ? `Última vez usada: ${quando(c.usada_em)}` : 'Ainda não usada'}</div>
+              <div>Conexão ativa desde {quando(admin.conexao.criada_em)}</div>
+              <div style={sub}>{admin.conexao.usada_em ? `Última vez usada: ${quando(admin.conexao.usada_em)}` : 'Ainda não usada'}</div>
             </div>
-            <button type="button" className="btn btn-secondary btn-sm" disabled={trabalhando} onClick={() => desligar(c.id, 'teste')}>Desligar</button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={trabalhando} onClick={desligarAdmin}>Desligar</button>
           </div>
-        ))}
-        <button type="button" className="btn btn-primary btn-sm" disabled={trabalhando} onClick={gerarSuper}>
-          {(estado?.super ?? []).length ? 'Gerar nova chave de teste' : 'Criar conexão de teste'}
+        )}
+        <button type="button" className="btn btn-primary btn-sm" disabled={trabalhando} onClick={gerarAdmin}>
+          {admin?.conexao ? 'Gerar nova chave' : 'Criar a minha conexão'}
         </button>
       </div>
 
